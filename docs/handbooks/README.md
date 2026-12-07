@@ -388,3 +388,41 @@ PRs are verified against that workflow only.
 
 ---
 
+## Google Play Billing & Store Release Engineering (10-Pack)
+
+- **File:** `docs/handbooks/google_play_billing_store_release_complete_masterbook.pdf` — 1,387,868 bytes, 14 pages
+- **SHA-256:** `a73f55d7c4b36e57…` (full: `a73f55d7c4b36e573f21be95df31595341a6ab8d30f7d4b7b7addee45bacba10`)
+- **Source:** Google Drive `coding cheat sheets`, file id `1MnShX7j8wVzkv4jy-n7RY113ewvJonmK`
+
+### Pack map
+
+- Pack 1 — PBL 9.1 Core & Products: `billing-ktx 9.1.0`, auto-reconnect, product details.
+- Pack 2 — Ack, Pending & Restore: 3-day ack rule, PENDING purchases, restore flow.
+- Pack 3 — Offline Entitlements & Flavors: free/pro flavors, Keystore HMAC cache, offline grace.
+- Pack 4 — Subscriptions & RTDN: grace period, account hold, RTDN verification.
+- Pack 5 — Play Integrity API: `StandardIntegrityTokenProvider`, `requestHash`.
+- Pack 6 — App Signing & AAB Hygiene: upload key, Play App Signing, `apksigner`.
+- Pack 7 — R8, Symbols & 16 KB / API 36: Aug 31 2026 API 36, Feb 1 2027 16 KB ELF deadline.
+- Pack 8 — Tracks, Vitals & Auto Backup: internal/closed/staged tracks, vitals thresholds.
+- Pack 9 — Billing QA & Release CI: license testers, 5-min renewals, Billing Lab.
+- Pack 10 — Gallery, Decoder & Index: 4 blueprints, 22-row decoder, prompts.
+
+### Fit (verified against live main `cc125a8`)
+
+- **Billing is entirely unbuilt — stated plainly.** Code search for `BillingClient` returns 0 hits; `app/build.gradle.kts` has no billing dependency.
+- The only billing-adjacent code is the interface: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:56-60` — `EntitlementProvider` (`tier: StateFlow<EntitlementTier>`, `trialDaysRemaining`, `refreshEntitlement()`), interface only, no implementation.
+- Tier model exists but has nowhere to persist: `domain/Models.kt` — `EntitlementTier { FREE_READER, TRIAL_ACTIVE, PREMIUM_ACTIVE, GRACE_PERIOD }`; `schema/user_state_v1.sql` has no trial table — only the generic `audio_preferences` key/value table (L38-41).
+- Pack 1's Play Billing Library 9.1 is recorded here as **the pin to use when billing is built, not as shipped code** — nothing in the repo uses it today.
+- Pack 3 (dual flavors) has no build counterpart yet: `app/build.gradle.kts` declares a single `applicationId = "com.sovereign.storyweaver"` (L12) with no `productFlavors` block.
+- Pack 7's 16 KB deadline is already covered by the repo's own invariant (`app/build.gradle.kts:43`, `useLegacyPackaging = false`; Godot 4.7.2 pin at L78).
+
+### Corrections
+
+- None found in this pass.
+
+### Decisions for Glenn
+
+- **Confirm the dual-flavor plan before the billing WO:** Pack 3 assumes free/pro flavors (`applicationIdSuffix`), but the build declares a single applicationId today. Decide whether the premium edition ships as a flavor (`.pro` suffix, as in sibling repos) or as an in-app upgrade inside one APK — the billing WO cannot be specced until that is settled.
+
+---
+
