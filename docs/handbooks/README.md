@@ -89,7 +89,7 @@ PRs are verified against that workflow only.
 
 ### Decisions for Glenn
 
-- **WO-004 numbering collision (resolved):** the 3-bus mixer landed as WO-004 (`63f74cf`) and GGUF / on-device narration is WO-005 (merged `dd014ed`). No decision needed.
+- **WO-004 numbering collision (open, from the audit):** the landed WO-003 doc says WO-004 wires the 3-bus mixer shell + `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Renumber one of them (e.g. GGUF to WO-005) or fold the mixer into the GGUF WO — before either lands. No other decision needed for placement.
 
 ---
 
@@ -224,11 +224,11 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- Nothing on-device exists in the repo yet: code search for `GGUF` returns 0 hits; `app/build.gradle.kts` has no NDK/CMake block and no native dependency; the repo tree has no `.cpp`/`.c` files (the only native code is the Godot AAR). On-device narration (WO-005) has landed on main (merged `dd014ed`); the WO-004 mixer landed earlier (`63f74cf`).
+- Nothing on-device exists in the repo yet: code search for `GGUF` returns 0 hits; `app/build.gradle.kts` has no NDK/CMake block and no native dependency; the repo tree has no `.cpp`/`.c` files (the only native code is the Godot AAR). On-device narration (WO-005) is in flight, not landed — main has 0 PRs and WO-004 builder work sits outside the repo.
 - Pack 1 (GGUF/quant/KV) and Pack 5 (Android NDK llama.cpp) are the WO-005 working material; there is no code for them to contradict yet.
 - Pack 8 (offline model delivery / SHA-256 / storage hygiene) maps to the repo's existing SHA-256 practice: WO-003's `SafBookImporter` does temp-file streaming SHA-256 (commit `cc125a8` message, verified live), so the delivery pattern is familiar, just not applied to models.
 - Pack 9 (benchmarking / CI model gates) has no CI to hook into yet: live `.github/workflows/ci.yml` runs only a secret-scan grep and schema/manifest validation.
-- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) has landed on main (merged `dd014ed`).
+- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) is in flight, not landed.
 
 ### Corrections
 
@@ -237,7 +237,7 @@ PRs are verified against that workflow only.
 ### Decisions for Glenn
 
 - **Shared GGUF store parent folder — DECIDED:** Documents, canonical path `/storage/emulated/0/Documents/.Sovereign_GGUFs` (Glenn, 22:13 CST — KEEP Documents; root is out). This matches HuntingDog/MemoirForge as shipped.
-- **WO-004 numbering collision (resolved):** the mixer landed as WO-004 (`63f74cf`); GGUF / on-device narration is WO-005 (merged `dd014ed`).
+- **WO-004 numbering collision (audit flag 1):** the landed WO-003 doc says WO-004 wires the 3-bus mixer / `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Decide: renumber GGUF to WO-005, or fold the mixer into the GGUF WO — before either lands. (This placement follows the parent brief's "WO-005 in flight" wording.)
 
 ---
 
@@ -701,6 +701,36 @@ Fit — frame budgets / thermal for the room; lower priority, the room is a ligh
 Corrections — drift note (verified, not a book error): no Drive book mentions Godot 4.7.2 (audit's Drive fullText search for "4.7.2" returned zero files), so version specifics in this book are unverified against 4.7.2. WO-002 measured the 4.7.2 AAR directly (`app/build.gradle.kts:140–148`) — trust the measurement, not the book, on 4.7.2-specific embedding detail.
 
 Decisions for Glenn: none specific to this set.
+
+---
+
+## Android Background Work, Foreground Services, Sensors & Thermal (v1.1)
+
+File: `docs/handbooks/android_background_sensors_thermal_complete_masterbook_v1_1.pdf` — 1,431,565 bytes, 12 pages, SHA-256 `e5bb632827d382a26…` (full hash in `manifest.json`). v1.1 only — the unversioned complete (1,431,496 bytes) is NOT placed; v1.1 is newer (Drive modified 2026-12-05T18:03Z vs 16:42Z) and is the version LexiForge placed.
+
+Pack map:
+
+- Pack 1 — Background Decision Tree: coroutines vs WorkManager vs UDT vs FGS vs AlarmManager.
+- Pack 2 — FGS Types & 6-Hr Timeout: API 35–36 onTimeout(), dataSync / mediaProcessing, Play review.
+- Pack 3 — WorkManager 2.12.0: enqueueUniqueWork, constraints, backoff, 10-min checkpoints.
+- Pack 4 — Location & Raw GNSS: distance filtering, monotonic timestamps, GnssStatus, Play policy.
+- Pack 5 — Hardware Sensors: TYPE_ROTATION_VECTOR, GeomagneticField, barometer, batching.
+- Pack 6 — big.LITTLE Core Affinity: dynamic P-core count (cpuinfo_max_freq), ADPF, avoiding E-core stalls.
+- Pack 7 — Thermal Headroom (API 36): getThermalHeadroom() 1 Hz rule, API 36 listener, shedding ladder.
+- Pack 8 — Doze, Buckets & WakeLocks: Doze windows, Standby Buckets, bounded acquire(timeoutMs).
+- Pack 9 — ADB Profiling & QA: force-idle, thermalservice, Perfetto, WorkManagerTestInitHelper.
+- Pack 10 — Gallery, Decoder & Index: 4 blueprints, 22-row decoder, agent prompts, golden rules.
+
+Fit — MediaSessionService FGS + thermal policy for the mixer WO:
+
+- The mixer is interface-only: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:38–52` (`AudioMixerEngine`), 3-bus `setBusGains(voice, ambience, sfx)` at `:44`. No Media3 dependency, no playback class, no service class anywhere in code — code search for "MediaSessionService" / "Service(" returns 0 hits, and the dependencies block (`app/build.gradle.kts:104–171`) contains no Media3 / ExoPlayer / audio-playback dependency.
+- The FGS permission is declared but no service is built: `app/src/main/AndroidManifest.xml:7` (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`; `FOREGROUND_SERVICE` at `:5`). The manifest's only component is MainActivity — no `<service>` element in the file.
+- The blueprint promises the service twice, and neither exists yet: `docs/ARCHITECTURE_BLUEPRINT.md:45` ("Audio runs inside an Android `MediaSessionService` foreground service") and `:54` ("`StoryPlaybackService` continues audio seamlessly" when Godot pauses on background).
+- Thermal policy exists and is the live half of this book's fit: `app/src/main/kotlin/com/sovereign/storyweaver/godot/ThermalPolicy.kt:12–14` (MODERATE+ → 15 FPS, particles off), `:23–27`, `evaluate()` at `:30–40`. Book Pack 7 (thermal headroom / shedding ladder) maps to it; Pack 2 (FGS types) maps to the unbuilt service.
+
+Corrections: none found in this pass.
+
+Decisions for Glenn: WO-004 number collision (audit flag 1) — the mixer WO this book serves and the GGUF / on-device-narration WO are both called WO-004. Decide before either lands: renumber GGUF to WO-005, or fold the mixer into the GGUF WO.
 
 ---
 
