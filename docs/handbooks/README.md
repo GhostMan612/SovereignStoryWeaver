@@ -349,3 +349,42 @@ PRs are verified against that workflow only.
 
 ---
 
+## Android Gradle KTS, NDK & 16 KB Compliance (10-Pack)
+
+- **File:** `docs/handbooks/android_gradle_kts_ndk_16kb_complete_masterbook.pdf` — 1,857,423 bytes, 21 pages
+- **SHA-256:** `c1f957284d9a60ac…` (full: `c1f957284d9a60ac96032929097a56fe60b107f86d34926f1a1888fb5de4dc94`)
+- **Source:** Google Drive `coding cheat sheets`, file id `1nhG-Q4KYX6KfA_8t9M6li1PVECAmgU87`
+
+### Pack map
+
+- Pack 1 — Gradle KTS & Version Catalogs: 3-phase lifecycle, `settings.gradle.kts`, `libs.versions.toml`.
+- Pack 2 — Build Types & Product Flavors: dual-edition free/pro flavors, `applicationIdSuffix`.
+- Pack 3 — BOMs, KSP & Convention Plugins: `implementation` vs `api`, KSP replacing KAPT, build-logic.
+- Pack 4 — R8 Shrinking & ProGuard Rules: `proguard-android-optimize`, `isShrinkResources`, JNI.
+- Pack 5 — Android NDK, CMake & ABIs: `externalNativeBuild`, arm64-v8a, `c++_shared` vs static.
+- Pack 6 — Play Store 16 KB Compliance: NDK r27+, `-Wl,-z,max-page-size=16384`, `zipalign -P 16`.
+- Pack 7 — APK/AAB Signing & Bundletool: upload keys, V2/V3 `apksigner verify`, bundletool local install.
+- Pack 8 — Build Speed & Cache Isolation: config cache, build cache.
+- Pack 9 — Android CI/CD & Release Gates: GitHub Actions `setup-gradle@v4`, dual-flavor tests, 16 KB gates.
+- Pack 10 — Master Index & Visual Gallery: 4 blueprints, 15-row bug decoder, agent prompts.
+
+### Fit (verified against live main `cc125a8`)
+
+- Gradle 8.9 / AGP 8.7.3: `gradle/wrapper/gradle-wrapper.properties` (`gradle-8.9-bin.zip`); root `build.gradle.kts:2` (`com.android.application` version `8.7.3`).
+- SDKs: `app/build.gradle.kts:9` `compileSdk = 35`, L13 `minSdk = 26`, L14 `targetSdk = 35`.
+- arm64-v8a only: `app/build.gradle.kts:18-20` — `ndk { abiFilters += listOf("arm64-v8a") }`.
+- 16 KB invariant: `app/build.gradle.kts:40-44` — `packaging.jniLibs.useLegacyPackaging = false` (comment: "Mandatory for 16 KB ELF alignment on Android 15+"); Godot pinned `4.7.2.stable` at L78 because 4.3.0/4.4.1 AARs measured 4 KB ELF align (comment L73-77).
+- R8: `app/build.gradle.kts:25-26` — release `isMinifyEnabled = true` with `proguard-android-optimize.txt` (Pack 4).
+- No NDK/CMake block exists yet: Pack 5 is for the future llama.cpp native leg (WO-004) — no `externalNativeBuild`, no native code in the repo today.
+- CI is minimal: `.github/workflows/ci.yml` runs only the secret-scan grep and schema/manifest validation — no unit-test job, no APK build, no 16 KB gate (Pack 9 is aspirational for this repo, not descriptive of current CI).
+
+### Corrections
+
+- None found in this pass.
+
+### Decisions for Glenn
+
+- None. Placement only; no open call arises from this set.
+
+---
+
