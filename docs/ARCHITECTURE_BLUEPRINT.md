@@ -54,10 +54,10 @@ All external providers and engines sit behind 7 interfaces in `com.sovereign.sto
 | `BookImporter` | `SeedFixtureImporter` + `EpubZipImporter` | EPUB2/3, PDF, CBZ, CBR + LiteRT Panel/OCR |
 | `NarrationEngine` | `FakeSineNarrationEngine` / `AndroidTtsFallback` | Proxy Streaming Neural TTS (2-sentence prefetch); on-device path (WO-005): `LocalNarrationEngine` — local GGUF directs (phrasing + pauses), Android TTS speaks; TTS-only degradation when no model is loaded |
 | `DirectorEngine` | `RuleBasedMoodDirector` | Proxy Fast-LLM JSON Director (cached per chapter) |
-| `AudioMixerEngine` | `Media3StubMixer` | Native Oboe 3-bus lock-free C++ mixer |
+| `AudioMixerEngine` | `ThreeBusAudioMixer` (Kotlin `AudioTrack` 3-bus, shipped WO-004) | `ThreeBusAudioMixer` — no native Oboe C++ mixer exists |
 | `SpoilerSafeRagEngine` | `SqliteFts5RagEngine` (`end_order <= cursor`) | Hybrid FTS5 + `sqlite-vec` RRF + entity ledger |
 | `VirtualRoomBridge` | `ComposeFallbackRoomBridge` | `StoryWeaverGodotPlugin` (`GodotFragment` bridge) |
-| `EntitlementProvider` | `LocalTrialStubProvider` | Google Play Billing + Proxy RTDN entitlement |
+| `EntitlementProvider` | `ProxyEntitlementProvider` (server + persisted offline math, shipped WO-006) | `ProxyEntitlementProvider` + Play RTDN via the proxy |
 
 ## 3. Masterbook Reference Map (Google Drive `coding cheat sheets`)
 
