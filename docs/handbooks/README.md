@@ -642,3 +642,34 @@ Decisions for Glenn: none specific to this set — no open call beyond the globa
 
 ---
 
+## Generative Asset Forge
+
+File: `docs/handbooks/generative_asset_forge_complete_masterbook.pdf` — 1,360,611 bytes, 12 pages, SHA-256 `57d0676533e50c7d…` (full hash in `manifest.json`).
+
+Pack map:
+
+- Pack 1 — Backend Ladder & Auto-Detect: ComfyUI → API → Diffusers → Procedural precedence, probes.
+- Pack 2 — ComfyUI, Cloud APIs & Model Defaults: sd_xl_base_1.0, gpt-image-1, sdxl-tier defaults.
+- Pack 3 — SSRF Hardening & SDXL: is_global CGNAT, every-DNS check, TOCTOU guard.
+- Pack 4 — Deterministic Procedural: SHA-256[:4] seeds, stage offsets (+0/+100/+200/+300).
+- Pack 5 — STORED-Media ZIP & PNG: −91.5% ZIP wall time (+0.55% size), PNG level 3 (6.5× faster).
+- Pack 6 — Pure-NumPy BS.1770-4: zero-SciPy K-weighting biquads, 400ms/75% gates, +0.06 LU vs ffmpeg loudnorm.
+- Pack 7 — Audio Content-QA CI: silent / clip / DC / LUFS fail gates.
+- Pack 8 — Determinism & ZIP Round-Trip: two-process byte compare + sensitivity control.
+- Pack 9 — Hardened Local Services: stdlib headers, port-0 tests, 0600 token mint.
+- Pack 10 — Visual Capstone & Index: architecture gallery, prompt builder, master index.
+
+Fit — procedural art/audio QA for the room and assets manifest; lower priority:
+
+- The manifest names procedural fallbacks, but no real `.ogg` assets exist yet: `app/src/main/assets/manifests/assets_manifest.json:7` (note: "Procedural fallback assets and studio master assets share identical relative filenames"), fallbacks `procedural_pink_crackle` (`:19`), `procedural_rain_bed` (`:33`), `procedural_warm_roomtone` (`:47`), `procedural_low_drone` (`:61`). Every `sha256` in the file is `"PENDING_PHASE1_ASSET"` (`:21`, `:35`, `:49`, `:63`, `:81`, `:95`, `:109`).
+- `app/src/main/assets/` holds only `manifests/`, `schema/`, `seed/`, and `sovereign_room.pck` — no `audio/` directory, no `.ogg` files (verified by directory listing).
+- LUFS targets in the manifest match the book's QA frame: ambience −28 LUFS (`:15`, `:29`), SFX −22 LUFS (`:89`, `:103`); the blueprint pins voice −16 / ambience −28 / SFX −22 with a −1.0 dBFS limiter (`docs/ARCHITECTURE_BLUEPRINT.md:42`). Book Pack 6 targets −16 LUFS / −1 dBFS — the same numbers, for the voice bus.
+- Book Packs 4, 6, 7 are the applicable ones (deterministic procedural art, BS.1770-4 audio QA, content-QA CI). Packs 1–3, 5, 8–9 (ComfyUI/cloud backends, SSRF, ZIP packaging, local services) have no live surface in this repo yet.
+- Manifest-driven assets are a blueprint invariant: `docs/ARCHITECTURE_BLUEPRINT.md:60–61`.
+
+Corrections: none found in this pass.
+
+Decisions for Glenn: none specific to this set.
+
+---
+
