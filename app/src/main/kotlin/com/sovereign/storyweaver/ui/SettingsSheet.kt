@@ -50,7 +50,6 @@ fun RoomSettingsSheet(
     selectedPresetKey: String,
     onMinimalModeChange: (Boolean) -> Unit,
     onPresetSelected: (RoomPreset) -> Unit,
-    onOpenModels: () -> Unit = {},
     onDismiss: () -> Unit,
     voiceGain: Float = 1.0f,
     ambienceGain: Float = 0.8f,
@@ -66,7 +65,10 @@ fun RoomSettingsSheet(
     trialDaysRemaining: Int = 0,
     showDebugTrialToggle: Boolean = false,
     simulatedTrialActive: Boolean = false,
-    onSimulatedTrialChange: (Boolean) -> Unit = {}
+    onSimulatedTrialChange: (Boolean) -> Unit = {},
+    storageState: StorageOnboardingState = StorageOnboardingState(),
+    onPickLibraryFolder: () -> Unit = {},
+    onPickGgufFolder: () -> Unit = {},
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -211,23 +213,15 @@ fun RoomSettingsSheet(
 
             HorizontalDivider()
 
-            Text("Models", style = MaterialTheme.typography.titleSmall)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenModels() }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column {
-                    Text("On-device narration models", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Shared .Sovereign_GGUFs folder, scanned models, download.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
+            Text("Storage folders", style = MaterialTheme.typography.titleSmall)
+            StorageOnboardingStep(
+                state = storageState,
+                onPickLibraryFolder = onPickLibraryFolder,
+                onPickGgufFolder = onPickGgufFolder,
+            )
+
+            HorizontalDivider()
+
             Spacer(Modifier.height(16.dp))
         }
     }

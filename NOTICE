@@ -67,3 +67,15 @@ library is BSD-2-Clause (see libarchive COPYING).
   active by default, Mihon badge defaults). No Mihon source file carries
   a per-file license header; the repository-level Apache-2.0 license
   governs (verified 7 Dec 2026).
+
+- D4 SAF onboarding step: StorageStep.kt (storage info text + full-width
+  SAF picker button + help text + help URL; completion observed from the
+  storage preference), adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/ui/StorageOnboardingState.kt
+  and ui/SafOnboardingStep.kt. StoryWeaver onboards two folders (library
+  folder + Documents/.Sovereign_GGUFs model folder); completion requires
+  both. Wired into the first-run flow (MainActivity.kt: sheet until both
+  folders are picked; grants persisted via user_state.db) and
+  ui/SettingsSheet.kt (Storage folders section). No Mihon source file
+  carries a per-file license header; the repository-level Apache-2.0
+  license governs (verified 7 Dec 2026).

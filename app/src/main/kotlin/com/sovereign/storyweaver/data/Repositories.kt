@@ -122,6 +122,36 @@ class UserStateRepository(private val userStateDb: UserStateDatabase) {
         _audioPrefs.value = prefs
     }
 
+    /** Copy-D D4: SAF folder grants persisted in user_state.db (no schema change). */
+    data class StoragePrefs(
+        val libraryFolderUri: String? = null,
+        val ggufFolderUri: String? = null,
+    ) {
+        val isComplete: Boolean
+            get() = !libraryFolderUri.isNullOrBlank() && !ggufFolderUri.isNullOrBlank()
+    }
+
+    private val _storagePrefs = MutableStateFlow(StoragePrefs())
+    val storagePrefs: StateFlow<StoragePrefs> = _storagePrefs.asStateFlow()
+
+    suspend fun loadStoragePrefs(): StoragePrefs =
+        withContext(Dispatchers.IO) {
+            val loaded = StoragePrefs(
+                libraryFolderUri = userStateDb.preference(KEY_STORAGE_LIBRARY_FOLDER),
+                ggufFolderUri = userStateDb.preference(KEY_STORAGE_GGUF_FOLDER)
+            )
+            _storagePrefs.value = loaded
+            loaded
+        }
+
+    suspend fun saveStoragePrefs(prefs: StoragePrefs) {
+        withContext(Dispatchers.IO) {
+            prefs.libraryFolderUri?.let { userStateDb.setPreference(KEY_STORAGE_LIBRARY_FOLDER, it) }
+            prefs.ggufFolderUri?.let { userStateDb.setPreference(KEY_STORAGE_GGUF_FOLDER, it) }
+        }
+        _storagePrefs.value = prefs
+    }
+
     companion object {
         const val KEY_ROOM_PRESET = "room_preset"
         const val KEY_MINIMAL_MODE = "minimal_mode"
@@ -130,5 +160,7 @@ class UserStateRepository(private val userStateDb: UserStateDatabase) {
         const val KEY_GAIN_SFX = "gain_sfx"
         const val KEY_VOICE_ONLY = "voice_only"
         const val KEY_NIGHT_MODE = "night_mode"
+        const val KEY_STORAGE_LIBRARY_FOLDER = "storage_library_folder"
+        const val KEY_STORAGE_GGUF_FOLDER = "storage_gguf_folder"
     }
 }
