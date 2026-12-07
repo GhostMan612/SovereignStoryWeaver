@@ -611,3 +611,34 @@ PRs are verified against that workflow only.
 
 ---
 
+## Offline Knowledge Graphs, sqlite-vec & Python ETL
+
+File: `docs/handbooks/offline_knowledge_graphs_sqlite_vec_python_etl_complete_masterbook.pdf` — 1,879,515 bytes, 21 pages, SHA-256 `ef515f9f7e3351ab…` (full hash in `manifest.json`).
+
+Pack map:
+
+- Pack 1 — Single-File Graph + Vector DB: unified nodes/edges/JSONB + FTS5 + sqlite-vec schema, safe pragmas.
+- Pack 2 — Graph Schema & Recursive CTEs: bidirectional covering indexes, cycle guards, generated JSONB columns.
+- Pack 3 — sqlite-vec Vector Search: vec0 tables, float/int8/bit quantization, PARTITION KEY, L2 norm.
+- Pack 4 — Hybrid FTS5 + vec0 + Graph: external-content FTS5 BM25, RRF (k=60) SQL fusion, query sanitization.
+- Pack 5 — Idempotent Python ETL: streaming JSONL, NFC Unicode, canonical slugs, 2-pass batch upserts.
+- Pack 6 — Embeddings, Chunking & Caching: context-prefixed chunking, Ollama/ONNX batching, SHA-256 cache.
+- Pack 7 — Packaging Read-Only SQLite DBs: post-load indexes, ANALYZE, DELETE journal, VACUUM, integrity_check, zstd.
+- Pack 8 — Android Prebuilt DB + sqlite-vec: atomic asset unpack, split RO/RW DBs, 64 MB mmap, 16 KB vec0.so.
+- Pack 9 — ETL Testing & Golden QA: idempotency x2 test, 50-row fixture, NaN/zero-norm guard, Recall@5.
+- Pack 10 — Master Index & Visual Gallery: 4 blueprints, 15-row bug decoder, 3 Muse prompts, 10 golden rules.
+
+Fit — future hybrid RAG only, NOT shipped code:
+
+- RAG today is FTS5-only: `app/src/main/kotlin/com/sovereign/storyweaver/data/SqliteFts5RagEngine.kt:29` (class), FTS5 `MATCH` at `:68`, SQL spoiler barrier `c.end_order <= ?` at `:72`, defensive in-code filter at `:102`. No vec0, no embeddings, no vector search anywhere in code.
+- "sqlite-vec" appears in code search only in the blueprint, never in `.kt`/`.sql` — the hybrid is promised, not built: `docs/ARCHITECTURE_BLUEPRINT.md:82` (production column for `SpoilerSafeRagEngine` reads "Hybrid FTS5 + `sqlite-vec` RRF + entity ledger").
+- The blueprint names this book in its reference map: `docs/ARCHITECTURE_BLUEPRINT.md:102–103` ("Existing Reusable Packs").
+- Packs 3, 4, 8 are the ones that matter when the hybrid lands: vec0 on Android, RRF fusion, and the 16 KB `vec0.so` note — the repo's 16 KB ELF invariant is already load-bearing (`app/build.gradle.kts:150` pins Godot 4.7.2 for 0x4000 alignment).
+- The interface the hybrid will implement already exists: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:62–82` (`SpoilerSafeRagEngine`), hard invariant at `:66` (`hit.endOrder <= currentGlobalOrder`).
+
+Corrections: none found in this pass.
+
+Decisions for Glenn: none specific to this set — no open call beyond the global place/don't-place decision. (The sqlite-vec-vs-bundled-SQLite implementation choice is a future WO call, not a placement call: the book's Pack 8 / decoder row 12 calls for custom NDK SQLite + static sqlite-vec, while the repo ships `androidx.sqlite:sqlite-bundled:2.5.0`, `app/build.gradle.kts:134`.)
+
+---
+
