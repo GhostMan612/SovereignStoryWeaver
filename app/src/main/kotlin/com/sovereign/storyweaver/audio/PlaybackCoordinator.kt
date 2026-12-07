@@ -131,6 +131,9 @@ object PlaybackCoordinator {
     ) {
         val intent = Intent(context, StoryPlaybackService::class.java).apply {
             this.action = action
+            // m-02: prove this intent came from our process — the service
+            // rejects custom actions without a matching token.
+            putExtra(StoryPlaybackService.EXTRA_AUTH_TOKEN, ServiceAuthToken.token)
             extras?.invoke(this)
         }
         if (foreground) {
