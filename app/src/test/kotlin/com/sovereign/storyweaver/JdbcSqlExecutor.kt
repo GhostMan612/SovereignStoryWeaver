@@ -46,10 +46,20 @@ object TestDb {
 /** JVM [SqlExecutor] over sqlite-jdbc — same SQL statements as on device. */
 class JdbcSqlExecutor(private val conn: Connection) : SqlExecutor {
 
+    /**
+     * Copy-C C3: uses [PreparedStatement.execute] (not executeUpdate).
+     * sqlite-jdbc's executeUpdate throws "Query returns results" for
+     * ALTER TABLE ADD COLUMN (the statement reports a ResultSet), so the
+     * C3/C4 additive migrations cannot run through it. execute() performs
+     * the statement the same way; the update count is 0 here, matching
+     * [AndroidSqlExecutor], which steps and returns 0. No caller or test
+     * asserts on the returned count.
+     */
     override fun execute(sql: String, args: List<Any?>): Int =
         conn.prepareStatement(sql).use { ps ->
             bind(ps, args)
-            ps.executeUpdate()
+            ps.execute()
+            0
         }
 
     override fun query(sql: String, args: List<Any?>): List<Map<String, Any?>> =

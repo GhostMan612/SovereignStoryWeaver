@@ -90,5 +90,14 @@ data class ReadingProgress(
     val bookId: String,
     val currentGlobalOrder: Int,
     val currentSentenceId: String,
-    val playbackOffsetMs: Long = 0L
+    val playbackOffsetMs: Long = 0L,
+    // Copy-C C3: word-cursor position (FBReader BookState shape) + progress
+    // numerator/denominator (FBReader BookReadingProgress shape). Primitives
+    // here so the domain layer never imports data; the shared object form
+    // is data.WordCursor / data.ReadingPosition (see EpubParser.kt).
+    val paragraphIdx: Int = 0,
+    val wordIdx: Int = 0,
+    val charIdx: Int = 0,
+    val progressNumerator: Int = 0,
+    val progressDenominator: Int = 0
 )

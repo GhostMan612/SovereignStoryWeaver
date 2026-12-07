@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS reading_progress (
     current_sentence_id TEXT NOT NULL DEFAULT 'ch00:000:000',
     playback_offset_ms INTEGER NOT NULL DEFAULT 0,
     reading_direction_override TEXT CHECK (reading_direction_override IN ('LTR','RTL')),
+    paragraph_idx INTEGER NOT NULL DEFAULT 0,
+    word_idx INTEGER NOT NULL DEFAULT 0,
+    char_idx INTEGER NOT NULL DEFAULT 0,
+    progress_numerator INTEGER NOT NULL DEFAULT 0,
+    progress_denominator INTEGER NOT NULL DEFAULT 0,
     updated_at_epoch_ms INTEGER NOT NULL
 ) STRICT;
 
