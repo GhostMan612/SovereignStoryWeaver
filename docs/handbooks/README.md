@@ -311,3 +311,41 @@ PRs are verified against that workflow only.
 
 ---
 
+## SQL & SQLite (10-Pack Complete Masterbook)
+
+- **File:** `docs/handbooks/sql_sqlite_complete_masterbook.pdf` — 1,844,512 bytes, 24 pages
+- **SHA-256:** `c599d23c75c89bb3…` (full: `c599d23c75c89bb3a0962ea926a6c40a8cbeb391b5bfaf91f2a635a83e10d3cc`)
+- **Source:** Google Drive `coding cheat sheets`, file id `1veL9gIYUPqzh4oRFhdpUtNwGCjX1w4Wv`
+- **Placed:** the 10-pack complete masterbook only. The 4-pack combined (871,341 bytes) was NOT placed.
+
+### Pack map
+
+- Pack 1 — Core Queries, Joins, Grouping & CTEs: execution order, JOINs, UPSERT, CTEs.
+- Pack 2 — FTS5, JSONB, sqlite-vec & Graph CTEs: `bm25()`, JSONB, vec0 KNN, RRF.
+- Pack 3 — Indexing, WAL PRAGMAs & Pitfalls: B-tree rules, EXPLAIN, 5 PRAGMAs.
+- Pack 4 — Window Functions & Keyset: ROWS frames, LAG/LEAD, FILTER, cursor paging.
+- Pack 5 — Transactions, WAL & Lock: BEGIN IMMEDIATE, checkpoints, `busy_timeout`.
+- Pack 6 — Schema Craft: STRICT & Triggers: STRICT tables, WITHOUT ROWID, triggers.
+- Pack 7 — Covering Indexes & EXPLAIN PLAN: Equality-Range-Cover, partial/expression indexes.
+- Pack 8 — Migrations, Backups & Recovery: 12-step rebuild, `foreign_key_check`, VACUUM INTO.
+- Pack 9 — Python, Room, Node & CI Gates: connection factories, query-plan CI tests.
+- Pack 10 — Schema Gallery & Master Index: 4 blueprints, 18-row superset decoder, agent prompts.
+
+### Fit (verified against live main `cc125a8`)
+
+- Two-database split, both STRICT: `schema/book_content_v1.sql` (all tables end `) STRICT;`, e.g. `books` L17) and `schema/user_state_v1.sql` (all tables `STRICT`, e.g. `reading_progress` L13).
+- FTS5 spoiler gate: `schema/book_content_v1.sql:72-78` — `chunks_fts` external-content FTS5 table (`tokenize='unicode61 remove_diacritics 2'`) synced by insert/delete triggers; spoiler barrier is `book_chunks.end_order` (L63) queried as `end_order <= :cursor`.
+- WAL + timeouts: `app/src/main/kotlin/com/sovereign/storyweaver/data/DatabaseFactory.kt` — `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, `PRAGMA foreign_keys = ON` (code search, `journal_mode` hit).
+- Bundled SQLite: `app/build.gradle.kts:70` — `androidx.sqlite:sqlite-bundled:2.5.0` (framework SQLite lacks FTS5 on the gate device; comment L64-67).
+- Pack 2's sqlite-vec / RRF hybrid RAG is future only: no vec0 in the schema; the shipped engine is FTS5-only (`data/SqliteFts5RagEngine.kt`, per the audit). Pack 8's migration discipline applies when the next schema version lands — no migration exists yet.
+
+### Corrections
+
+- None found in this pass. Note: the brief's shorthand "Pack 3 WAL PRAGMAs/migrations" splits in the book itself — WAL PRAGMAs are Pack 3, migrations are Pack 8; the map above uses the book's own index titles (verified from the PDF text).
+
+### Decisions for Glenn
+
+- None. Placement only; no open call arises from this set.
+
+---
+
