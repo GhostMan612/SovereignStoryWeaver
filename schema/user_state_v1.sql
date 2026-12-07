@@ -63,3 +63,18 @@ CREATE TABLE IF NOT EXISTS xray_preferences (
     confirmed_opt_out INTEGER NOT NULL DEFAULT 0,
     updated_at_epoch_ms INTEGER NOT NULL
 ) STRICT;
+
+-- M-09: dedicated trial/entitlement state (was two KV rows in
+-- audio_preferences, and the trial clock never started offline).
+-- Singleton row (trial_id = 1): one trial per install. The provider reads
+-- and writes this table; legacy KV rows are migrated once on first read
+-- (see UserStateDatabase.trialState) and deleted.
+CREATE TABLE IF NOT EXISTS trial_state (
+    trial_id INTEGER PRIMARY KEY CHECK (trial_id = 1),
+    trial_started_at_ms INTEGER,
+    tier TEXT,
+    premium_until_ms INTEGER,
+    grace_until_ms INTEGER,
+    server_snapshot_at_ms INTEGER,
+    server_trial_days_remaining INTEGER
+) STRICT;

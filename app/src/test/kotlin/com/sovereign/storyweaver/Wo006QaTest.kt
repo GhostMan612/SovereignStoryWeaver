@@ -403,7 +403,104 @@ class Wo006QaTest {
         )
         provider.refreshEntitlement()
         assertEquals(EntitlementTier.PREMIUM_ACTIVE, provider.tier.value)
-        val until = userDb.preference(ProxyEntitlementProvider.KEY_PREMIUM_UNTIL_MS)?.toLongOrNull()
+        // M-09: the deadline now lives in the trial_state table, not KV.
+        val until = userDb.trialState()?.premiumUntilMs
         assertEquals(now + 10 * dayMs, until)
+    }
+
+    @Test
+    fun offlineFirstLaunchStartsTrialClock() = runBlocking {
+        // M-09: a first launch with no reachable server and no persisted
+        // state at all must start the trial now — not report FREE_READER.
+        val dayMs = 86_400_000L
+        val now = 1_700_000_000_000L
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val provider = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.TRIAL_ACTIVE, provider.tier.value)
+        assertEquals(10, provider.trialDaysRemaining.value)
+        assertEquals(now, userDb.trialState()?.trialStartedAtMs)
+    }
+
+    @Test
+    fun legacyKvMigratesToTrialStateTable() = runBlocking {
+        // M-09: rows written by a pre-M-09 build (KV) are copied into
+        // trial_state on first read and the KV rows are deleted.
+        val dayMs = 86_400_000L
+        val now = 1_700_000_000_000L
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val provider = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        userDb.setPreference(ProxyEntitlementProvider.KEY_TIER, EntitlementTier.PREMIUM_ACTIVE.name)
+        userDb.setPreference(
+            ProxyEntitlementProvider.KEY_PREMIUM_UNTIL_MS, (now + 5 * dayMs).toString()
+        )
+        userDb.setPreference(
+            ProxyEntitlementProvider.KEY_TRIAL_STARTED_AT, (now - dayMs).toString()
+        )
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.PREMIUM_ACTIVE, provider.tier.value)
+        val state = userDb.trialState()
+        assertEquals(EntitlementTier.PREMIUM_ACTIVE.name, state?.tier)
+        assertEquals(now + 5 * dayMs, state?.premiumUntilMs)
+        assertEquals(now - dayMs, state?.trialStartedAtMs)
+        assertEquals(null, userDb.preference(ProxyEntitlementProvider.KEY_TIER))
+        assertEquals(null, userDb.preference(ProxyEntitlementProvider.KEY_PREMIUM_UNTIL_MS))
+        assertEquals(null, userDb.preference(ProxyEntitlementProvider.KEY_TRIAL_STARTED_AT))
+    }
+
+    @Test
+    fun onlineFetchPersistsSnapshotAndSurvivesNewProviderInstance() = runBlocking {
+        // M-09: a fetched snapshot lives in trial_state, so a fresh provider
+        // instance (new process) still sees PREMIUM offline.
+        val dayMs = 86_400_000L
+        val now = 1_700_000_000_000L
+        val onlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? =
+                EntitlementSnapshot(
+                    tier = EntitlementTier.PREMIUM_ACTIVE,
+                    trialDaysRemaining = 0,
+                    narrationQuotaState = "OK",
+                    qaQuotaState = "OK",
+                    narrationSecondsUsedToday = 0.0,
+                    qaTurnsUsedToday = 0
+                )
+        }
+        val provider = ProxyEntitlementProvider(
+            client = onlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        provider.refreshEntitlement()
+        val state = userDb.trialState()
+        assertEquals(now, state?.serverSnapshotAtMs)
+        assertEquals(0, state?.serverTrialDaysRemaining)
+        assertEquals(now + 10 * dayMs, state?.premiumUntilMs)
+
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val fresh = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        fresh.refreshEntitlement()
+        assertEquals(EntitlementTier.PREMIUM_ACTIVE, fresh.tier.value)
     }
 }
