@@ -32,6 +32,16 @@ class AndroidLocalTtsNarrationEngine(
 
     override val providerId: String = "android-local-tts"
 
+    /**
+     * Copy-B1: the engine's per-call input limit, for sentence-boundary
+     * chunking by [TtsFileRecorder]. Falls back to 4000 (the platform
+     * default) when TTS is unavailable. Read on every access so a
+     * late-initialized engine reports its real limit.
+     */
+    val maxSpeechInputLength: Int
+        get() = runCatching { tts?.maxSpeechInputLength }
+            .getOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_SPEECH_INPUT_LENGTH
+
     private val fallback = FakeSineNarrationEngine()
     private val initResult = CompletableDeferred<Boolean>()
     private var tts: TextToSpeech? = null
@@ -212,5 +222,6 @@ class AndroidLocalTtsNarrationEngine(
         private const val TAG = "StoryWeaver"
         private const val INIT_TIMEOUT_MS = 5_000L
         private const val BLOCK_BYTES = 480 * 2
+        const val DEFAULT_MAX_SPEECH_INPUT_LENGTH = 4000
     }
 }
