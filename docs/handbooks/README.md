@@ -463,3 +463,40 @@ PRs are verified against that workflow only.
 
 ---
 
+## Testing & QA Master
+
+- **File:** `docs/handbooks/testing_qa_master_complete_masterbook_v1_2.pdf` — 1,601,566 bytes, SHA-256 `1a512ebdb2ece3b9…`, 21 pages (measured with `pdfinfo`)
+- **Source:** Google Drive folder `coding cheat sheets` — v1.2 complete 10-pack masterbook only. The v1.1 masterbook (also on Drive) is NOT placed.
+
+### Pack map
+
+- Pack 1 — Test Pyramid, Unit Tests & Doubles (fakes vs mocks, Clock/Random DI)
+- Pack 2 — Integration, Contract, DB & Flows (Room in-memory, StateFlow/Turbine)
+- Pack 3 — E2E, Device Smoke & CI Gates (testTag, honest CI, ADB release QA)
+- Pack 4 — Property, Fuzzing & Mutation QA (Hypothesis, Kotest PBT, shrinking)
+- Pack 5 — Visual, Snapshot & Golden QA (Paparazzi/Roborazzi, Playwright diffs)
+- Pack 6 — Async, Concurrency & Race QA (virtual time, TSan/ASan)
+- Pack 7 — AI, RAG & Agent Evaluation (golden JSONL, Recall@5/MRR, schema checks)
+- Pack 8 — Load, Benchmarks & Leak Soaks (k6 p95 thresholds, tracemalloc)
+- Pack 9 — Flake Triage, Coverage & CI (flake cures, branch coverage)
+- Pack 10 — QA Strategy Gallery & Master Index (4 pillars, 20-row superset decoder)
+
+### Fit
+
+- 28 JVM tests exist and pass: commit `cc125a8` message records "28/28 JVM tests". Test deps are declared in `app/build.gradle.kts` (`testImplementation junit:4.13.2`, `kotlinx-coroutines-test:1.9.0`, `sqlite-jdbc:3.46.1.3`, `org.json:20240303`); test sources live under `app/src/test/kotlin/` (verified live).
+- No QA run-file discipline: `docs/qa/` does not exist in the repo (verified live — path lookup fails). Packs 9–10 are the template for adopting one.
+- No device-test CI gates: `.github/workflows/ci.yml` is a single `gates` job (secret-scan grep + schema/manifest validation only). Device gates run manually — B160V legs are recorded in the WO-001/002/003 commit messages, not in CI. Pack 3 covers the ADB device-smoke + CI-gate shape for when that is added.
+- Pack 7 fits the spoiler gate: `SpoilerSafeRagEngine` is an interface at `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:35`, implemented by `SqliteFts5RagEngine` with a SQL-level `end_order <= cursor` barrier (WO-001). Golden-set evaluation is the missing piece — no golden JSONL exists in the repo.
+- Pack 2 fits the two-database split: `schema/book_content_v1.sql` + `schema/user_state_v1.sql` are executed verbatim by the JVM tests via sqlite-jdbc.
+
+### Corrections
+
+- None found in this pass. The audit's "28 JVM tests, no `docs/qa/`, no device-test CI gates" all check out against live code.
+
+### Decisions for Glenn
+
+- Adopt the book's `docs/qa/` run-file discipline (per-run JSON, cf. Pack 10) for JVM + device gates, or keep gate evidence in commit messages / `docs/evidence/` only?
+- Add a CI unit-test job (and later an APK + ADB device-smoke job) per Pack 3, or keep CI at secret-scan + schema validation? This is the same open call as audit flag 2 (README overstates the CI gates).
+
+---
+
