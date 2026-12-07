@@ -1,0 +1,19 @@
+SovereignStoryWeaver — third-party attributions (NOTICE)
+
+This project is licensed under the Apache License, Version 2.0
+(see LICENSE). The following components are adapted from third-party
+open-source projects, each under its own license as noted.
+
+---
+
+Mihon (https://github.com/mihonapp/mihon), Apache License, Version 2.0
+(main 3ba8b8d8, 7 Dec 2026).
+
+- A1 strip decoding: app/src/main/java/eu/kanade/tachiyomi/data/coil/
+  ImageDecoder.kt — strip-splitting algorithm (STRIP_BYTES ~4 MB,
+  MAX_PAGE_BYTES 128 MB, MAX_STRIP_WIDTH 4096, stripDecodes Semaphore(1),
+  in-decode power-of-two downsampling), adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/data/StripPlan.kt and
+  app/src/main/kotlin/com/sovereign/storyweaver/ui/ComicViewport.kt.
+  Mihon's native ca.mpreg.imagedecoder frame path was NOT adopted;
+  strips are cut with BitmapRegionDecoder instead.
