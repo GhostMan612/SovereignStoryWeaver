@@ -56,3 +56,14 @@ Apache License, Version 2.0 (LICENSE verified live; source files carry
 Apache-2.0 headers). Dependency: me.zhanghai.android.libarchive:library
 1.1.7 (the version Mihon main pins). The underlying native libarchive C
 library is BSD-2-Clause (see libarchive COPYING).
+
+- D3 TriState library filters + badges: LibraryPreferences.kt
+  (filterDownloaded/Unread/Started/Bookmarked/Completed + per-tracker
+  filterTracking(id); badges downloadBadge/unreadBadge/localBadge/
+  languageBadge, defaults false/true/true/false) and TriState.kt
+  (DISABLED / ENABLED_IS / ENABLED_NOT), adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/ui/LibraryFilters.kt and
+  wired into ui/LibraryScreen.kt (filter chips + badge rows; no filter
+  active by default, Mihon badge defaults). No Mihon source file carries
+  a per-file license header; the repository-level Apache-2.0 license
+  governs (verified 7 Dec 2026).
