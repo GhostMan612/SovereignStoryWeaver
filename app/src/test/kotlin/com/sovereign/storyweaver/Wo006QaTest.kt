@@ -308,4 +308,102 @@ class Wo006QaTest {
         assertEquals(EntitlementTier.FREE_READER, provider.tier.value)
         assertEquals(0, provider.trialDaysRemaining.value)
     }
+
+    @Test
+    fun offlinePremiumExpiresAfterPersistedDeadline() = runBlocking {
+        val dayMs = 86_400_000L
+        var now = 1_700_000_000_000L
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val provider = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        // M-04: persisted PREMIUM with a live deadline stays premium offline…
+        userDb.setPreference(ProxyEntitlementProvider.KEY_TIER, EntitlementTier.PREMIUM_ACTIVE.name)
+        userDb.setPreference(
+            ProxyEntitlementProvider.KEY_PREMIUM_UNTIL_MS, (now + 5 * dayMs).toString()
+        )
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.PREMIUM_ACTIVE, provider.tier.value)
+
+        // …but once the deadline passes it demotes to FREE_READER.
+        now += 6 * dayMs
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.FREE_READER, provider.tier.value)
+    }
+
+    @Test
+    fun offlineGraceExpiresAfterThreeDayWindow() = runBlocking {
+        val dayMs = 86_400_000L
+        var now = 1_700_000_000_000L
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val provider = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        userDb.setPreference(ProxyEntitlementProvider.KEY_TIER, EntitlementTier.GRACE_PERIOD.name)
+        userDb.setPreference(
+            ProxyEntitlementProvider.KEY_GRACE_UNTIL_MS, (now + 3 * dayMs).toString()
+        )
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.GRACE_PERIOD, provider.tier.value)
+
+        now += 4 * dayMs
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.FREE_READER, provider.tier.value)
+    }
+
+    @Test
+    fun offlinePremiumWithoutDeadlineDemotes() = runBlocking {
+        // M-04: a tier persisted by a pre-fix build wrote no deadline — it
+        // must not grant premium forever while offline.
+        var now = 1_700_000_000_000L
+        val offlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? = null
+        }
+        val provider = ProxyEntitlementProvider(
+            client = offlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        userDb.setPreference(ProxyEntitlementProvider.KEY_TIER, EntitlementTier.PREMIUM_ACTIVE.name)
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.FREE_READER, provider.tier.value)
+    }
+
+    @Test
+    fun refreshPersistsPremiumDeadlineForOfflineUse() = runBlocking {
+        val dayMs = 86_400_000L
+        var now = 1_700_000_000_000L
+        val onlineClient = object : com.sovereign.storyweaver.network.EntitlementClient {
+            override suspend fun fetchEntitlement(uid: String): EntitlementSnapshot? =
+                EntitlementSnapshot(
+                    tier = EntitlementTier.PREMIUM_ACTIVE,
+                    trialDaysRemaining = 0,
+                    narrationQuotaState = "OK",
+                    qaQuotaState = "OK",
+                    narrationSecondsUsedToday = 0.0,
+                    qaTurnsUsedToday = 0
+                )
+        }
+        val provider = ProxyEntitlementProvider(
+            client = onlineClient,
+            userStateDb = userDb,
+            uidProvider = { "test-uid" },
+            clockMs = { now }
+        )
+        provider.refreshEntitlement()
+        assertEquals(EntitlementTier.PREMIUM_ACTIVE, provider.tier.value)
+        val until = userDb.preference(ProxyEntitlementProvider.KEY_PREMIUM_UNTIL_MS)?.toLongOrNull()
+        assertEquals(now + 10 * dayMs, until)
+    }
 }
