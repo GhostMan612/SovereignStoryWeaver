@@ -275,3 +275,39 @@ PRs are verified against that workflow only.
 
 ---
 
+## Godot 4 (10-Pack box set)
+
+- **File:** `docs/handbooks/godot4_complete_masterbook.pdf` — 1,749,554 bytes, SHA-256 `6830f9d7e894dea5…`, 25 pages (measured with `pdfinfo`)
+- **Placed file is the 10-pack complete only.** The 4-pack combined (866,266 bytes) is NOT placed; the box-set complete is the file.
+
+### Pack map
+
+- Pack 1: UI, Menus, HUDs & Transitions (Control anchors, CanvasLayer, StyleBoxFlat, SubViewport, Tween)
+- Pack 2: Shaders, Lighting, Particles & Audio (ShaderMaterial, PointLight2D, Glow, GPUParticles, AudioBus)
+- Pack 3: Architecture, Signals, FSMs & Save (Call Down/Signal Up, %UniqueNode, .tres, FSM, user://, CI)
+- Pack 4: Profiler, Monitors & Mobile GPU (Script/Visual Profiler, Performance API)
+- Pack 5: HD-2D & Tactical Grids
+- Pack 6: Physics & Determinism
+- Pack 7: Async Loading & Memory (.pck vaults & memory)
+- Pack 8: Android Export & 16 KB ELF
+- Pack 9: Testing & Headless CI
+- Pack 10: Architecture Gallery & Master Index (4 blueprints, 18-row superset decoder)
+
+### Fit
+
+- The room is built and shipped: `app/build.gradle.kts` pins `org.godotengine:godot:4.7.2.stable`, and `godot_room/project.godot` is Godot 4.7, Compatibility/GLES3 renderer, `run/max_fps=30`, 1280×720 canvas-items stretch.
+- Pack 8 (Android export / 16 KB ELF) is the evidence base for the repo's 16 KB hard invariant: the `build.gradle.kts` comment records the WO-002 measurement — 4.3.0/4.4.1 AAR libs are 0x1000 (4 KB) aligned and fail, 4.7.2 is 0x4000 (16 KB); `packaging.jniLibs.useLegacyPackaging = false` enforces it.
+- Pack 7 (.pck vaults & memory) covers the STORED pack: `app/src/main/assets/sovereign_room.pck` (12.7 KB exported pack) with `androidResources.noCompress += "pck"` — a DEFLATED entry fails pack mounting on device, per the `build.gradle.kts` comment.
+- The Kotlin bridge is Pack 3 / Pack 6 territory: `godot/GodotVirtualRoomBridge.kt` (50 ms RMS throttle via `VoiceRmsThrottle`), `godot/StoryWeaverGodotPlugin.kt`, `godot/ThermalPolicy.kt`, `godot/RoomModeSelector.kt` (3 GiB floor), and `godot_room/scripts/room_controller.gd` (3 s tweens, orb states/tap, thermal).
+- **Godot drift note:** no Drive book mentions Godot 4.7.2 — the audit's Drive fullText search for `4.7.2` returned zero hits. Version specifics are unverified from the books; the 4.7.2 pin rests on WO-002's direct AAR measurement (4.7.2.stable 0x4000 aligned, 4.3/4.4 fail), not on book text. Trust the measurement, not the books, on version specifics.
+
+### Corrections
+
+- None found in this pass.
+
+### Decisions for Glenn
+
+- None in this pass. The 4.7.2 pin is already decided and measured; this book is reference for the room's next work, not a decision input.
+
+---
+
