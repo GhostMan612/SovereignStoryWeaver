@@ -21,6 +21,12 @@ object EpubParser {
     private val ITEMREF_REGEX = Regex("""<itemref\s+([^>]*?)/?>""", RegexOption.IGNORE_CASE)
     private val ATTR_REGEX = Regex("""([\w:-]+)\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
 
+    // m-04: OPF language + reading direction (dc:language, spine page-progression-direction).
+    private val LANGUAGE_REGEX = Regex("""<dc:language[^>]*>([^<]+)</dc:language>""", RegexOption.IGNORE_CASE)
+    private val SPINE_DIRECTION_REGEX = Regex(
+        """<spine[^>]*page-progression-direction\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE
+    )
+
     fun parse(zip: ZipFile): ParsedBook {
         val opfPath = readEntryText(zip, "META-INF/container.xml")
             ?.let { ROOTFILE_REGEX.find(it)?.groupValues?.get(1) }
@@ -64,7 +70,20 @@ object EpubParser {
             if (chapter != null) chapters += chapter
         }
         require(chapters.isNotEmpty()) { "EPUB spine produced no text chapters" }
-        return ParsedBook(title = title, author = author, format = "EPUB", chapters = chapters)
+        // m-04: language = dc:language primary subtag ("ar" from "ar-EG",
+        // "en" from "en-US"); anything unparseable falls back to "en".
+        // Direction = spine page-progression-direction="rtl" → "RTL".
+        val languageTag = LANGUAGE_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+            ?.substringBefore('-')?.substringBefore('_')?.lowercase()
+            ?.takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+        val readingDirection =
+            if (SPINE_DIRECTION_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+                    .equals("rtl", ignoreCase = true)
+            ) "RTL" else "LTR"
+        return ParsedBook(
+            title = title, author = author, format = "EPUB", chapters = chapters,
+            languageTag = languageTag, readingDirection = readingDirection
+        )
     }
 
     private fun parseFallback(zip: ZipFile): ParsedBook {
@@ -102,10 +121,21 @@ object EpubParser {
         )
     }
 
+    /** m-05: whole-entry cap. `readBytes()` on an unbounded stream is the
+     * zero-OOM gap on the import path; a single huge XHTML chapter must fail
+     * with a clear error instead of OOMing the import. Entries over 8 MB
+     * throw [IllegalArgumentException]; a missing entry still returns null
+     * (callers skip it). */
+    const val MAX_ENTRY_BYTES: Int = 8 * 1024 * 1024
+
     internal fun readEntryText(zip: ZipFile, entryName: String): String? {
         val entry = zip.getEntry(entryName) ?: return null
         return zip.getInputStream(entry).use { input ->
-            input.readBytes().toString(StandardCharsets.UTF_8)
+            val bytes = input.readNBytes(MAX_ENTRY_BYTES + 1)
+            require(bytes.size <= MAX_ENTRY_BYTES) {
+                "EPUB entry too large: $entryName exceeds 8 MB"
+            }
+            bytes.toString(StandardCharsets.UTF_8)
         }
     }
 

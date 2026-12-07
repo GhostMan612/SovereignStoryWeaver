@@ -50,6 +50,16 @@ class AndroidLocalTtsNarrationEngine(
         get() = runCatching { tts?.maxSpeechInputLength }
             .getOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_SPEECH_INPUT_LENGTH
 
+    /**
+     * m-04: the language of the book being narrated (BCP 47 primary subtag,
+     * e.g. "ar", "en"). Set by the caller when a book loads
+     * (`StoryPlaybackService.loadBook` sets it from the book's stored
+     * `language_tag`); defaults to "en" so existing call sites are
+     * unaffected. `prepareLanguage` uses it instead of the old hardcoded
+     * `Locale.US`.
+     */
+    var bookLanguageTag: String = "en"
+
     private val fallback = FakeSineNarrationEngine()
     private val initResult = CompletableDeferred<Boolean>()
     private var tts: TextToSpeech? = null
@@ -67,8 +77,12 @@ class AndroidLocalTtsNarrationEngine(
 
     private fun prepareLanguage(): Boolean {
         val engine = tts ?: return false
+        // m-04: try the book's language first, then fall back to English.
+        // A malformed tag can never crash init — it degrades to ENGLISH.
+        val bookLocale = runCatching { Locale.forLanguageTag(bookLanguageTag) }
+            .getOrDefault(Locale.ENGLISH)
         return runCatching {
-            val availability = engine.isLanguageAvailable(Locale.US)
+            val availability = engine.isLanguageAvailable(bookLocale)
             if (availability == TextToSpeech.LANG_MISSING_DATA ||
                 availability == TextToSpeech.LANG_NOT_SUPPORTED
             ) {
@@ -76,8 +90,8 @@ class AndroidLocalTtsNarrationEngine(
                 fallbackAvail != TextToSpeech.LANG_MISSING_DATA &&
                     fallbackAvail != TextToSpeech.LANG_NOT_SUPPORTED
             } else {
-                engine.setLanguage(Locale.US) != TextToSpeech.LANG_MISSING_DATA &&
-                    engine.setLanguage(Locale.US) != TextToSpeech.LANG_NOT_SUPPORTED
+                engine.setLanguage(bookLocale) != TextToSpeech.LANG_MISSING_DATA &&
+                    engine.setLanguage(bookLocale) != TextToSpeech.LANG_NOT_SUPPORTED
             }
         }.getOrDefault(false)
     }

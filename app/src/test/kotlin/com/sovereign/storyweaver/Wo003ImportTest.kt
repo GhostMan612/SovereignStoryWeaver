@@ -150,6 +150,79 @@ class Wo003ImportTest {
         assertTrue(chapter1Sentences.contains("Dr. Mara lit the lamp."))
         assertTrue(chapter1Sentences.none { it.contains("must not appear") })
         assertTrue(parsed.chapters[1].paragraphs.flatten().any { it.contains("emberglass") })
+        // m-04: no language/direction in the OPF → defaults, not hardcoded
+        // garbage — and the import persists them (was 'LTR', 'en' always).
+        assertEquals("en", parsed.languageTag)
+        assertEquals("LTR", parsed.readingDirection)
+    }
+
+    @Test
+    fun epubParserReadsLanguageAndDirectionAndImportPersistsThem() {
+        // m-04: Arabic RTL book — dc:language ar-EG + rtl spine.
+        val container = """<?xml version="1.0"?>
+            <container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"""
+        val opf = """<?xml version="1.0"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>RTL Test</dc:title>
+                <dc:creator>A. Tester</dc:creator>
+                <dc:language>ar-EG</dc:language>
+              </metadata>
+              <manifest>
+                <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine page-progression-direction="rtl">
+                <itemref idref="ch1"/>
+              </spine>
+            </package>"""
+        val ch1 = """<html><body><h1>Chapter One</h1><p>First sentence here. Second one follows.</p></body></html>"""
+        val zip = tempZip(
+            linkedMapOf(
+                "META-INF/container.xml" to container.toByteArray(Charsets.UTF_8),
+                "OEBPS/content.opf" to opf.toByteArray(Charsets.UTF_8),
+                "OEBPS/ch1.xhtml" to ch1.toByteArray(Charsets.UTF_8)
+            )
+        )
+        val parsed = ZipFile(zip).use { EpubParser.parse(it) }
+        assertEquals("ar", parsed.languageTag)
+        assertEquals("RTL", parsed.readingDirection)
+        bookDb.importParsedBook(parsed, "rtl-book", "test://rtl")
+        val row = bookExec.query(
+            "SELECT reading_direction, language_tag FROM books WHERE book_id = ?",
+            listOf("rtl-book")
+        ).single()
+        assertEquals("RTL", row["reading_direction"])
+        assertEquals("ar", row["language_tag"])
+    }
+
+    @Test
+    fun epubEntryOverEightMbIsRejected() {
+        // m-05: a single XHTML chapter over the 8 MB bound fails with a
+        // clear error instead of OOMing the import (readBytes was unbounded).
+        val container = """<?xml version="1.0"?>
+            <container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"""
+        val opf = """<?xml version="1.0"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Big Test</dc:title>
+                <dc:creator>A. Tester</dc:creator>
+              </metadata>
+              <manifest>
+                <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="ch1"/></spine>
+            </package>"""
+        val big = "<html><body><p>" + "x".repeat(8 * 1024 * 1024 + 1) + "</p></body></html>"
+        val zip = tempZip(
+            linkedMapOf(
+                "META-INF/container.xml" to container.toByteArray(Charsets.UTF_8),
+                "OEBPS/content.opf" to opf.toByteArray(Charsets.UTF_8),
+                "OEBPS/ch1.xhtml" to big.toByteArray(Charsets.UTF_8)
+            )
+        )
+        val error = runCatching { ZipFile(zip).use { EpubParser.parse(it) } }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message!!.contains("too large"))
     }
 
     @Test

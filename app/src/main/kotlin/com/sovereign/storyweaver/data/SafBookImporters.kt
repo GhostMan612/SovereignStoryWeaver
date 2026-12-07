@@ -12,6 +12,9 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
+/** m-05: whole-file cap for the TXT import path (see [SafBookImporter.importFromTempFile]). */
+const val MAX_TXT_BYTES: Int = 8 * 1024 * 1024
+
 /** On-disk comic page store: filesDir/books/<bookId>/p0000.<ext> (WO-003 §1). */
 class FileComicPageStore(private val rootDir: File) {
     fun dirFor(bookId: String): File = File(rootDir, bookId).apply { mkdirs() }
@@ -157,6 +160,11 @@ class SafBookImporter(
             // throw here instead of importing as garbage TXT: the throw happens
             // before any DB write, so the book_id is never poisoned and a
             // re-import after converting to UTF-8 succeeds.
+            // m-05: bound the read — a whole-file readBytes() on an unbounded
+            // file is the zero-OOM gap; refuse files over 8 MB up front.
+            require(tempFile.length() <= MAX_TXT_BYTES) {
+                "Text file too large: exceeds 8 MB"
+            }
             return txtImporter.import(
                 TextSniffer.requirePlainText(tempFile.readBytes()), title, bookId, sourceUri
             )
