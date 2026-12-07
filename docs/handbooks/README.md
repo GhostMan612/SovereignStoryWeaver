@@ -500,3 +500,41 @@ PRs are verified against that workflow only.
 
 ---
 
+## Android Security Hardening
+
+- **File:** `docs/handbooks/android_security_hardening_complete_masterbook.pdf` — 1,598,953 bytes, SHA-256 `4f18ef7b8bc73bc1…`, 21 pages (measured with `pdfinfo`)
+- **Source:** Google Drive folder `coding cheat sheets` — 10-pack complete masterbook only. The 4-pack combined handbook (735,354 bytes, also on Drive) is NOT placed.
+
+### Pack map
+
+- Pack 1 — Secrets, Keystore & Cryptography (Tink AES256_GCM, Keystore, Argon2id)
+- Pack 2 — Network, TLS, OkHttp & WebView (network_security_config, SPKI pins)
+- Pack 3 — Manifest, IPC, Storage & Release (exported=false, FLAG_IMMUTABLE, allowBackup)
+- Pack 4 — Biometrics, CryptoObject & TEE fallback (Class 3 CryptoObject)
+- Pack 5 — SQLCipher, Scoped Storage & FLAG_SECURE (Room SQLCipher, zeroize)
+- Pack 6 — Deep Links, IPC & Tapjacking (App Links, Intent Redirection)
+- Pack 7 — NDK Memory Safety, JNI & ELF (RELRO, stack-protector, 16 KB ELF)
+- Pack 8 — OAuth2 PKCE, Passkeys & Credential Manager (Custom Tabs PKCE)
+- Pack 9 — Security Testing, R8 & SHA CI (MASVS self-audit, R8 log strip, apksigner)
+- Pack 10 — Threat Gallery & Master Index (4 defense layers, 20-row superset decoder)
+
+### Fit
+
+- Zero-key invariant: `.github/workflows/ci.yml` runs a "Zero-Key APK Secret Scan" that greps `app/` and `godot_room/` for `sk-…`, `xi-api-key`, and `AIza…` patterns and fails the job on a hit. No keys are in code — the scan is the gate.
+- `allowBackup=false`: `app/src/main/AndroidManifest.xml:10` (`android:allowBackup="false"`). Pack 3 covers this directly; the manifest also declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK` (line 6) with no service yet — the mixer WO's surface.
+- SAF storage: WO-003 landed `SafBookImporter` (temp-file streaming SHA-256, content sniffing) behind `BookImporter` — see the `cc125a8` commit message. Pack 3 (scoped storage) and Pack 5 (storage hygiene) are the reference for that surface.
+- 16 KB ELF invariant: `app/build.gradle.kts` sets `useLegacyPackaging = false` and pins Godot `4.7.2.stable` (measured 0x4000 LOAD alignment vs 4 KB in 4.3.0/4.4.1). Pack 7 covers the NDK/ELF hardening behind the pin.
+- Not current fit, future only: no SQLCipher (Pack 5 — repo uses plain AndroidX bundled SQLite `2.5.0`), no BiometricPrompt (Pack 4), no OAuth/Passkeys (Pack 8), no BillingClient/okhttp/Media3 dependency anywhere in `app/build.gradle.kts`.
+
+### Corrections
+
+- Stated plainly: the CI "secret scan" is a `grep`, not a dedicated secret scanner (no gitleaks/trufflehog step). Pack 9 covers real secret-scan CI (gitleaks, R8 log strip, apksigner) — none of that runs today. The grep is the whole gate; do not describe it as a scanner.
+- No other corrections in this pass. The audit's "zero-key invariant, `allowBackup=false`, SAF storage" all check out against live code.
+
+### Decisions for Glenn
+
+- Adopt a real secret scanner (gitleaks, Pack 9) in CI to replace/augment the grep, or keep the grep?
+- SQLCipher for the two databases (Pack 5) vs plain bundled SQLite — the vault is not encrypted today; is that a later WO or accepted?
+
+---
+
