@@ -65,6 +65,20 @@ data class RagChunkHit(
     val score: Double
 )
 
+data class LibraryBook(
+    val bookId: String,
+    val title: String,
+    val author: String,
+    val format: BookFormat,
+    val totalSentences: Int,
+    val totalPages: Int,
+    val importedAtEpochMs: Long,
+    val progressOrder: Int = 0
+) {
+    val isComic: Boolean
+        get() = format == BookFormat.CBZ || format == BookFormat.CBR || format == BookFormat.PDF_COMIC
+}
+
 data class ChapterRange(
     val chapterIdx: Int,
     val title: String,

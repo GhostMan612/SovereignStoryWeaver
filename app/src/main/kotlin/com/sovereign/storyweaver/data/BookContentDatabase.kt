@@ -1,8 +1,10 @@
 package com.sovereign.storyweaver.data
 
+import com.sovereign.storyweaver.domain.BookFormat
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
 import com.sovereign.storyweaver.domain.DeliveryStyle
+import com.sovereign.storyweaver.domain.LibraryBook
 
 /**
  * Immutable parsed-content store (book_content.db) per WO-001 §1.
@@ -41,10 +43,18 @@ class BookContentDatabase(
      * user_state.db progress is untouched (separate database by design).
      * Returns total sentence count for the book.
      */
-    fun importSeed(seed: SeedBook, bookId: String, sourceUri: String): Int {
+    fun importSeed(seed: SeedBook, bookId: String, sourceUri: String): Int =
+        importParsedBook(seed.toParsedBook(), bookId, sourceUri)
+
+    /**
+     * WO-003: shared insertion path for seed/EPUB/TXT. Same idempotency and
+     * spoiler-barrier chunking as WO-001 (one FTS chunk per paragraph).
+     * Returns total sentence count for the book.
+     */
+    fun importParsedBook(parsed: ParsedBook, bookId: String, sourceUri: String): Int {
         if (bookExists(bookId)) return totalSentences(bookId)
         return sql.inTransaction {
-            val total = seed.chapters.sumOf { chapter ->
+            val total = parsed.chapters.sumOf { chapter ->
                 chapter.paragraphs.sumOf { it.size }
             }
             // books row first: chapters/sentences/chunks hold FKs to it.
@@ -55,37 +65,37 @@ class BookContentDatabase(
                      total_sentences, total_pages, source_uri, imported_at_epoch_ms)
                 VALUES (?, ?, ?, ?, 'LTR', 'en', ?, 0, ?, ?)
                 """.trimIndent(),
-                listOf(bookId, seed.title, seed.author, seed.format, total, sourceUri, System.currentTimeMillis())
+                listOf(bookId, parsed.title, parsed.author, parsed.format, total, sourceUri, System.currentTimeMillis())
             )
             var order = 0
             val chapterRows = mutableListOf<ChapterRange>()
-            seed.chapters.forEach { chapter ->
+            parsed.chapters.forEachIndexed { chapterIdx, chapter ->
                 val startOrder = order
                 chapter.paragraphs.forEachIndexed { paragraphIdx, sentences ->
                     val chunkStart = order
                     sentences.forEachIndexed { sentenceInParagraph, text ->
-                        val sentenceId = "ch%02d:%03d:%03d".format(chapter.chapterIdx, paragraphIdx, sentenceInParagraph)
+                        val sentenceId = "ch%02d:%03d:%03d".format(chapterIdx, paragraphIdx, sentenceInParagraph)
                         sql.execute(
                             """
                             INSERT INTO sentences
                                 (book_id, global_order, chapter_idx, paragraph_idx, sentence_id, text, style_hint, speaker_key)
                             VALUES (?, ?, ?, ?, ?, ?, 'CALM', 'narrator')
                             """.trimIndent(),
-                            listOf(bookId, order, chapter.chapterIdx, paragraphIdx, sentenceId, text)
+                            listOf(bookId, order, chapterIdx, paragraphIdx, sentenceId, text)
                         )
                         order++
                     }
                     // One FTS chunk per paragraph; end_order is the spoiler-gate anchor.
-                    val chunkId = "${bookId.take(12)}-ch%02d-p%03d".format(chapter.chapterIdx, paragraphIdx)
+                    val chunkId = "${bookId.take(12)}-ch%02d-p%03d".format(chapterIdx, paragraphIdx)
                     sql.execute(
                         """
                         INSERT INTO book_chunks (chunk_id, book_id, chapter_idx, start_order, end_order, speaker_tags, text)
                         VALUES (?, ?, ?, ?, ?, 'narrator', ?)
                         """.trimIndent(),
-                        listOf(chunkId, bookId, chapter.chapterIdx, chunkStart, order - 1, sentences.joinToString(" "))
+                        listOf(chunkId, bookId, chapterIdx, chunkStart, order - 1, sentences.joinToString(" "))
                     )
                 }
-                chapterRows += ChapterRange(chapter.chapterIdx, chapter.title, startOrder, order - 1)
+                chapterRows += ChapterRange(chapterIdx, chapter.title, startOrder, order - 1)
             }
             chapterRows.forEach { range ->
                 sql.execute(
@@ -96,6 +106,75 @@ class BookContentDatabase(
             total
         }
     }
+
+    /**
+     * WO-003 comic import: books row (total_pages, zero sentences) + one
+     * "Pages" chapter range (page index doubles as global_order cursor) +
+     * comic_panels rows with full-page rects (panel detection comes later).
+     * Idempotent by book_id like text import. Returns page count.
+     */
+    fun importComic(
+        bookId: String,
+        title: String,
+        author: String,
+        format: String,
+        sourceUri: String,
+        pageCount: Int
+    ): Int {
+        require(pageCount > 0) { "Comic import requires at least one page" }
+        if (bookExists(bookId)) {
+            val rows = sql.query(
+                "SELECT total_pages AS n FROM books WHERE book_id = ?",
+                listOf(bookId)
+            )
+            return if (rows.isEmpty()) pageCount else rows.first().intAt("n")
+        }
+        return sql.inTransaction {
+            sql.execute(
+                """
+                INSERT INTO books
+                    (book_id, title, author, format, reading_direction, language_tag,
+                     total_sentences, total_pages, source_uri, imported_at_epoch_ms)
+                VALUES (?, ?, ?, ?, 'LTR', 'en', 0, ?, ?, ?)
+                """.trimIndent(),
+                listOf(bookId, title, author, format, pageCount, sourceUri, System.currentTimeMillis())
+            )
+            sql.execute(
+                "INSERT INTO chapters (book_id, chapter_idx, title, start_order, end_order) VALUES (?, 0, 'Pages', 0, ?)",
+                listOf(bookId, pageCount - 1)
+            )
+            repeat(pageCount) { pageIdx ->
+                sql.execute(
+                    """
+                    INSERT INTO comic_panels (book_id, page_idx, panel_order, rect_norm_json, has_dialogue, scene_caption)
+                    VALUES (?, ?, 0, '[0,0,1,1]', 0, NULL)
+                    """.trimIndent(),
+                    listOf(bookId, pageIdx)
+                )
+            }
+            pageCount
+        }
+    }
+
+    /** WO-003 library listing: every imported book, newest first. */
+    fun libraryBooks(): List<LibraryBook> =
+        sql.query(
+            """
+            SELECT book_id, title, author, format, total_sentences, total_pages, imported_at_epoch_ms
+            FROM books ORDER BY imported_at_epoch_ms DESC, title ASC
+            """.trimIndent()
+        ).map { row ->
+            LibraryBook(
+                bookId = row.stringAt("book_id"),
+                title = row.stringAt("title"),
+                author = row.stringAt("author"),
+                format = runCatching { BookFormat.valueOf(row.stringAt("format")) }
+                    .getOrDefault(BookFormat.TXT),
+                totalSentences = row.intAt("total_sentences"),
+                totalPages = row.intAt("total_pages"),
+                importedAtEpochMs = row.longAt("imported_at_epoch_ms")
+            )
+        }
 
     fun sentences(bookId: String): List<CanonicalSentence> =
         sql.query(

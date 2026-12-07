@@ -1,0 +1,384 @@
+WO-003 device gate logcat excerpt (B160V 7040016025040287, full session)
+Session: cold launch -> seed auto-open -> Library -> SAF import gatebook.epub
+  -> EPUB reader -> SAF import gatecomic.cbz (12pp) -> comic viewport ->
+  tap page 11 -> force-stop -> relaunch -> Library shows Page 11 of 12.
+FATAL EXCEPTION: 0 | OutOfMemory: 0 | SQLiteException: 0
+Note: buffer was cleared before this session's first launch; lines from the
+system file picker (DocumentsUI) are included only where they mention our package.
+Filtered lines (com.sovereign.storyweaver / StoryWeaver) follow.
+
+12-06 21:32:36.191  1301  1411 W PackageConfigPersister: App-specific configuration not found for packageName: com.sovereign.storyweaver and userId: 0
+12-06 21:32:36.226  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am force-stop com.sovereign.storyweaver'
+12-06 21:32:36.235  1301  1301 I Telecom : CarModeTracker: Package com.sovereign.storyweaver is not tracked.: SSH.oR@ALA
+12-06 21:32:36.254  1301  1470 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10195, mPackageName='com.sovereign.storyweaver, mAppProcessToken='null'}
+12-06 21:32:36.297  1301  1470 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10195, mPackageName='com.sovereign.storyweaver, mAppProcessToken='null'}
+12-06 21:32:36.302  1301  1301 W AlarmManager: Package com.sovereign.storyweaver, uid 10195 lost permission to set exact alarms!
+12-06 21:32:36.482  1936 28264 I ProximityAuth: [RecentAppsMediator] Package added: (user=UserHandle{0}) com.sovereign.storyweaver
+12-06 21:32:36.730  1301  5925 I ActivityManager: Force stopping com.sovereign.storyweaver appid=10195 user=0: from pid 28300
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{1185662 com.recoveryforall/10344} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{8d278b0 com.huntingdog.pro.test/10192} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{a833329 com.sovereign.mantle/10279} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{e2976ae com.calldad.child/10194} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{264bc4f com.tacplan.game/10313} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.737  1301  5925 I AppsFilter: interaction: PackageSetting{a5e6fdc com.huntingdog.pro/10191} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{72d8e5 com.pathfindergod.spoke/10343} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{51a4fba com.sovereign.lexiforge/10345} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{45ace6b com.sovereignatlas.atlas/10281} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{750adc8 com.indiosint.app/10307} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{2fd1e61 com.sovereigntagger/10304} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.738  1301  5925 I AppsFilter: interaction: PackageSetting{50dad86 com.visionengine.debugoverlay/10311} -> PackageSetting{712a6c5 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:32:36.740  1301  5925 W ActivityManager: Invalid packageName: com.sovereign.storyweaver
+12-06 21:32:36.861  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am start -W -n com.sovereign.storyweaver/.MainActivity'
+12-06 21:32:36.983  1936 28290 W SQLiteLog: (28) double-quoted string literal: "com.sovereign.storyweaver"
+12-06 21:32:37.075  1301  2086 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:32:37.079   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.sovereign.storyweaver => com.android.launcher3
+12-06 21:32:37.079   728   809 E BufferQueueDebug: [ActivityRecord{d17489f u0 com.sovereign.storyweaver/.MainActivity#591](this:0xb40000757dabd348,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'ActivityRecord{d17489f u0 com.sovereign.storyweaver/.MainActivity#591'
+12-06 21:32:37.080   728   809 I BufferQueueDebug: [ActivityRecord{d17489f u0 com.sovereign.storyweaver/.MainActivity#591](this:0xb40000757dabd348,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:37.094  1301  2086 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:32:37.097  1301  2086 I PowerHalWrapper: <amsBoostResume> last:com.android.launcher3, next:com.sovereign.storyweaver 
+12-06 21:32:37.103  1301  2086 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.sovereign.storyweaver/.MainActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-06 21:32:37.112  1301  1325 I PowerHalWrapper: amsBoostProcessCreate package:com.sovereign.storyweaver 
+12-06 21:32:37.130   728  1195 E BufferQueueDebug: [7a3ac97 Splash Screen com.sovereign.storyweaver#592](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) id info cannot be read from '7a3ac97 Splash Screen com.sovereign.storyweaver#592'
+12-06 21:32:37.130   728  1195 I BufferQueueDebug: [7a3ac97 Splash Screen com.sovereign.storyweaver#592](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:37.160   728   809 E BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#593](this:0xb40000757da95568,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Splash Screen com.sovereign.storyweaver#593'
+12-06 21:32:37.160   728   809 I BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#593](this:0xb40000757da95568,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:37.206  1301  1335 I ActivityManager: Start proc 28347:com.sovereign.storyweaver/u0a195 for next-top-activity {com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}
+12-06 21:32:37.209  1301  4142 W WindowManager: finishDrawingWindow: Window{7a3ac97 u0 Splash Screen com.sovereign.storyweaver} mDrawState=DRAW_PENDING
+12-06 21:32:37.214  1301  1326 W WindowManager: real show surface Splash Screen com.sovereign.storyweaver sc:Surface(name=Splash Screen com.sovereign.storyweaver)/@0x74c53fa
+12-06 21:32:37.228   728  1195 E BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#597](this:0xb40000757dac5bf8,id:-1,api:0,p:-1,c:-1) id info cannot be read from '338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#597'
+12-06 21:32:37.228   728  1195 I BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#597](this:0xb40000757dac5bf8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:37.511  1301  5925 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:32:37.512  1301  5925 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:1
+12-06 21:32:37.527   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:1, pid:28347, uid:10195, fps:60
+12-06 21:32:37.528   708   786 I libPowerHal: [perfNotifyAppState] foreground:com.sovereign.storyweaver, pid:28347, uid:10195
+12-06 21:32:37.552 28221 28221 I Finsky  : [2] AIM: AppInfoCacheUpdater -> invalidating apps: [com.sovereign.storyweaver]
+12-06 21:32:37.558   708   725 I mtkpower@impl: [notifyAppState] pc:1, com.android.launcher3 => com.sovereign.storyweaver
+12-06 21:32:37.617 28221 28379 I Finsky  : [60] Asset module broadcast after update successful for package com.sovereign.storyweaver.
+12-06 21:32:38.875  1301  5930 W WindowManager: com.sovereign.storyweaver is normal. diffFlag = false
+12-06 21:32:38.875   728  1195 E BufferQueueDebug: [78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#599](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:-1) id info cannot be read from '78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#599'
+12-06 21:32:38.876   728  1195 I BufferQueueDebug: [78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#599](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:39.833   728  1399 E BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600'
+12-06 21:32:39.833   728  1399 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:39.837  1301  5930 W WindowManager: Changing focus from null to Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.WindowManagerService.relayoutWindow:2533 com.android.server.wm.Session.relayout:259 
+12-06 21:32:39.842  1301  5930 I WindowManager: Relayout Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}: oldVis=4 newVis=0 focusMayChange = true requestedWidth = 720 requestedHeight = 1612 outFrames = ClientWindowFrames{frame=[0,0][720,1612] display=[0,0][720,1612] parentFrame=[0,0][0,0]} outSurfaceControl = Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x526626e
+12-06 21:32:39.965  1301  5930 W WindowManager: finishDrawingWindow: Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} mDrawState=DRAW_PENDING
+12-06 21:32:39.966 28347 28347 I StoryWeaver: Thermal status=0 decision=Decision(fpsCap=30, disableParticles=false)
+12-06 21:32:39.967   728  1399 E BufferQueueDebug: [Surface(name=78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x2699d0f - animation-leash of starting_reveal#603](this:0xb40000757dadf608,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x2699d0f - animation-leash of starting_reveal#603'
+12-06 21:32:39.968   728  1399 I BufferQueueDebug: [Surface(name=78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x2699d0f - animation-leash of starting_reveal#603](this:0xb40000757dadf608,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:39.972  1301  1326 W WindowManager: real show surface com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity sc:Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xd6ca19c
+12-06 21:32:39.993  1301  1322 I ActivityTaskManager: Displayed com.sovereign.storyweaver/.MainActivity for user 0: +2s912ms
+12-06 21:32:40.004   728  1195 E BufferQueueDebug: [Surface(name=7a3ac97 Splash Screen com.sovereign.storyweaver)/@0x4acfb2b - animation-leash of window_animation#604](this:0xb40000757dad6d58,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=7a3ac97 Splash Screen com.sovereign.storyweaver)/@0x4acfb2b - animation-leash of window_animation#604'
+12-06 21:32:40.004   728  1195 I BufferQueueDebug: [Surface(name=7a3ac97 Splash Screen com.sovereign.storyweaver)/@0x4acfb2b - animation-leash of window_animation#604](this:0xb40000757dad6d58,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:32:40.019  1301  5938 W InputManager-JNI: Input channel object '7a3ac97 Splash Screen com.sovereign.storyweaver (client)' was disposed without first being removed with the input manager!
+12-06 21:32:40.024  1301  1325 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:32:40.045   728   728 I BufferQueueDebug: [7a3ac97 Splash Screen com.sovereign.storyweaver#592](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:32:40.045   728   728 I BufferQueueDebug: [Surface(name=7a3ac97 Splash Screen com.sovereign.storyweaver)/@0x4acfb2b - animation-leash of window_animation#604](this:0xb40000757dad6d58,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:32:40.059  1301  2085 I ImeTracker: com.sovereign.storyweaver:9c23c3f2: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-06 21:32:40.059  1301  2085 I ImeTracker: com.sovereign.storyweaver:9c23c3f2: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:32:40.089  2869  2869 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1614 onStartInput(EditorInfo{EditorInfo{packageName=com.sovereign.storyweaver, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[], initialToolType=0}}, false)
+12-06 21:32:40.184 28347 28347 I StoryWeaver: Room mode=COMPOSE_FALLBACK totalMem=2953060352 minimal=false
+12-06 21:32:41.207   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.81 dur=1229.88 max=1229.88 min=1229.88
+12-06 21:32:49.607   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.48 dur=8400.12 max=7861.49 min=16.81
+12-06 21:32:55.416   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.17 dur=5808.64 max=5808.64 min=5808.64
+12-06 21:33:06.350  1301  5930 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:33:06.351  1301  5930 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:0
+12-06 21:33:06.351   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:0, pid:28347, uid:10195, fps:60
+12-06 21:33:06.354  1301  5930 I PowerHalWrapper: <amsBoostResume> last:com.sovereign.storyweaver, next:com.google.android.documentsui 
+12-06 21:33:06.409   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.09 dur=10993.23 max=10993.23 min=10993.23
+12-06 21:33:06.493  1301  2729 W WindowManager: Changing focus from Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} to null displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.ActivityTaskManagerService.setLastResumedActivityUncheckLocked:4862 com.android.server.wm.ActivityTaskSupervisor.updateTopResumedActivityIfNeeded:2409 
+12-06 21:33:06.498   708   725 I mtkpower@impl: [notifyAppState] pc:1, com.sovereign.storyweaver => com.google.android.documentsui
+12-06 21:33:06.645   728   728 I BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#597](this:0xb40000757dac5bf8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:33:07.351  1301  1325 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.google.android.documentsui 
+12-06 21:33:07.353  1301  1325 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:0
+12-06 21:33:07.355   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:0, pid:28347, uid:10195, fps:60
+12-06 21:33:07.402   728   728 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#600](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:33:47.260  1301  2729 I PowerHalWrapper: <amsBoostResume> last:com.google.android.documentsui, next:com.sovereign.storyweaver 
+12-06 21:33:47.270  1301  5930 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.google.android.documentsui 
+12-06 21:33:47.271  1301  5930 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:1
+12-06 21:33:47.271   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:1, pid:28347, uid:10195, fps:60
+12-06 21:33:47.271   708   786 I libPowerHal: [perfNotifyAppState] foreground:com.sovereign.storyweaver, pid:28347, uid:10195
+12-06 21:33:47.281   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.google.android.documentsui => com.sovereign.storyweaver
+12-06 21:33:47.387   728  1195 E BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631'
+12-06 21:33:47.387   728  1195 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:33:47.392  1301  5930 W WindowManager: Changing focus from null to Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.WindowManagerService.relayoutWindow:2533 com.android.server.wm.Session.relayout:259 
+12-06 21:33:47.398  1301  5930 I WindowManager: Relayout Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}: oldVis=8 newVis=0 focusMayChange = true requestedWidth = 720 requestedHeight = 1612 outFrames = ClientWindowFrames{frame=[0,0][720,1612] display=[0,0][720,1612] parentFrame=[0,0][0,0]} outSurfaceControl = Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x8cfadae
+12-06 21:33:47.511  1301  5930 W WindowManager: finishDrawingWindow: Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} mDrawState=DRAW_PENDING
+12-06 21:33:47.515  1301  1326 W WindowManager: real show surface com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity sc:Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x46de96b
+12-06 21:33:47.523   728   808 E BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#635](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) id info cannot be read from '338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#635'
+12-06 21:33:47.524   728   808 I BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#635](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:33:47.665  1301  1318 I ImeTracker: com.sovereign.storyweaver:4b48d22: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-06 21:33:47.665  1301  1318 I ImeTracker: com.sovereign.storyweaver:4b48d22: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:33:47.676  2869  2869 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1614 onStartInput(EditorInfo{EditorInfo{packageName=com.sovereign.storyweaver, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[], initialToolType=1}}, false)
+12-06 21:34:02.318   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.47 dur=14798.70 max=13889.55 min=17.94
+12-06 21:34:11.099  1301  1369 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.google.android.documentsui 
+12-06 21:34:11.099  1301  1369 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:0
+12-06 21:34:11.100   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:0, pid:28347, uid:10195, fps:60
+12-06 21:34:11.102  1301  1369 I PowerHalWrapper: <amsBoostResume> last:com.sovereign.storyweaver, next:com.google.android.documentsui 
+12-06 21:34:11.139   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.11 dur=8820.67 max=8820.67 min=8820.67
+12-06 21:34:11.144  1301  5937 W WindowManager: Changing focus from Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} to null displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.ActivityTaskManagerService.setLastResumedActivityUncheckLocked:4862 com.android.server.wm.ActivityTaskSupervisor.updateTopResumedActivityIfNeeded:2409 
+12-06 21:34:11.146   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.sovereign.storyweaver => com.google.android.documentsui
+12-06 21:34:11.426  1301  1325 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.google.android.documentsui 
+12-06 21:34:11.426  1301  1325 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:0
+12-06 21:34:11.428   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:0, pid:28347, uid:10195, fps:60
+12-06 21:34:11.459   728   728 I BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#635](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:34:11.493   728   728 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#631](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:34:33.063  1301  4142 I PowerHalWrapper: <amsBoostResume> last:com.google.android.documentsui, next:com.sovereign.storyweaver 
+12-06 21:34:33.075  1301  5931 I PowerHalWrapper: amsBoostNotify pid:28347,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.google.android.documentsui 
+12-06 21:34:33.075  1301  5931 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=28347 state:1
+12-06 21:34:33.076   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:1, pid:28347, uid:10195, fps:60
+12-06 21:34:33.076   708   786 I libPowerHal: [perfNotifyAppState] foreground:com.sovereign.storyweaver, pid:28347, uid:10195
+12-06 21:34:33.076   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.google.android.documentsui => com.sovereign.storyweaver
+12-06 21:34:33.159   728   809 E BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#660](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#660'
+12-06 21:34:33.160   728   809 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#660](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:34:33.164  1301  4142 W WindowManager: Changing focus from null to Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.WindowManagerService.relayoutWindow:2533 com.android.server.wm.Session.relayout:259 
+12-06 21:34:33.169  1301  4142 I WindowManager: Relayout Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}: oldVis=8 newVis=0 focusMayChange = true requestedWidth = 720 requestedHeight = 1612 outFrames = ClientWindowFrames{frame=[0,0][720,1612] display=[0,0][720,1612] parentFrame=[0,0][0,0]} outSurfaceControl = Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xee98bda
+12-06 21:34:33.252  1301  5952 W WindowManager: finishDrawingWindow: Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} mDrawState=DRAW_PENDING
+12-06 21:34:33.255  1301  1326 W WindowManager: real show surface com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity sc:Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x6a9280b
+12-06 21:34:33.262   728  1400 E BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#664](this:0xb40000757da8fa48,id:-1,api:0,p:-1,c:-1) id info cannot be read from '338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#664'
+12-06 21:34:33.262   728  1400 I BufferQueueDebug: [338423e ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#664](this:0xb40000757da8fa48,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:34:33.394  1301  4142 I ImeTracker: com.sovereign.storyweaver:1748883d: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-06 21:34:33.394  1301  4142 I ImeTracker: com.sovereign.storyweaver:1748883d: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:34:33.401  2869  2869 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1614 onStartInput(EditorInfo{EditorInfo{packageName=com.sovereign.storyweaver, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[], initialToolType=1}}, false)
+12-06 21:35:43.344  1301  1334 I ActivityManager: Force stopping com.sovereign.storyweaver appid=10195 user=-1: installPackageLI
+12-06 21:35:43.346  1301  1359 I PackageManager: Update package com.sovereign.storyweaver code path from /data/app/~~q1GBtQcwpXMyiPxe1yl3Ng==/com.sovereign.storyweaver-p5vaqoYWMwBsf0Ro0LtZMw== to /data/app/~~4ZIV2Maxj912bCm8Xm775w==/com.sovereign.storyweaver-z0fFbIfXiZkq6vmY9LAEYg==; Retain data and using new
+12-06 21:35:43.346  1301  1334 I ActivityManager: Killing 28347:com.sovereign.storyweaver/u0a195 (adj 0): stop com.sovereign.storyweaver due to installPackageLI
+12-06 21:35:43.348  1301  1359 I AppsFilter: interaction: PackageSetting{4aac736 com.recoveryforall/10344} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.348  1301  1359 I AppsFilter: interaction: PackageSetting{2ead8e0 com.huntingdog.pro.test/10192} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.348  1301  1359 I AppsFilter: interaction: PackageSetting{bc4ad47 com.sovereign.mantle/10279} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.348  1301  1359 I AppsFilter: interaction: PackageSetting{32ba202 com.calldad.child/10194} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.348  1301  1359 I AppsFilter: interaction: PackageSetting{94255ab com.tacplan.game/10313} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{7782b06 com.huntingdog.pro/10191} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{f68bbcf com.pathfindergod.spoke/10343} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{7e4f5c4 com.sovereign.lexiforge/10345} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{c5ad3f5 com.sovereignatlas.atlas/10281} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{9e8dcdf com.indiosint.app/10307} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{d369d39 com.sovereigntagger/10304} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{2acc6ce com.visionengine.debugoverlay/10311} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{4aac736 com.recoveryforall/10344} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{2ead8e0 com.huntingdog.pro.test/10192} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{bc4ad47 com.sovereign.mantle/10279} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{32ba202 com.calldad.child/10194} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{94255ab com.tacplan.game/10313} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{7782b06 com.huntingdog.pro/10191} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.349  1301  1359 I AppsFilter: interaction: PackageSetting{f68bbcf com.pathfindergod.spoke/10343} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{7e4f5c4 com.sovereign.lexiforge/10345} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{c5ad3f5 com.sovereignatlas.atlas/10281} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{9e8dcdf com.indiosint.app/10307} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{d369d39 com.sovereigntagger/10304} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{2acc6ce com.visionengine.debugoverlay/10311} -> PackageSetting{b5b6620 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{4aac736 com.recoveryforall/10344} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{2ead8e0 com.huntingdog.pro.test/10192} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{bc4ad47 com.sovereign.mantle/10279} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{32ba202 com.calldad.child/10194} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{94255ab com.tacplan.game/10313} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{7782b06 com.huntingdog.pro/10191} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.350  1301  1359 I AppsFilter: interaction: PackageSetting{f68bbcf com.pathfindergod.spoke/10343} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{7e4f5c4 com.sovereign.lexiforge/10345} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{c5ad3f5 com.sovereignatlas.atlas/10281} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{9e8dcdf com.indiosint.app/10307} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{d369d39 com.sovereigntagger/10304} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{2acc6ce com.visionengine.debugoverlay/10311} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{4aac736 com.recoveryforall/10344} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{2ead8e0 com.huntingdog.pro.test/10192} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{bc4ad47 com.sovereign.mantle/10279} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{32ba202 com.calldad.child/10194} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{94255ab com.tacplan.game/10313} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{7782b06 com.huntingdog.pro/10191} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{f68bbcf com.pathfindergod.spoke/10343} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{7e4f5c4 com.sovereign.lexiforge/10345} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{c5ad3f5 com.sovereignatlas.atlas/10281} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.351  1301  1359 I AppsFilter: interaction: PackageSetting{9e8dcdf com.indiosint.app/10307} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.352  1301  1359 I AppsFilter: interaction: PackageSetting{d369d39 com.sovereigntagger/10304} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.352  1301  1359 I AppsFilter: interaction: PackageSetting{2acc6ce com.visionengine.debugoverlay/10311} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.398  1301  5937 I ImeTracker: com.sovereign.storyweaver:dc970cd1: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_REMOVE_CLIENT
+12-06 21:35:43.398  1301  5937 I ImeTracker: com.sovereign.storyweaver:dc970cd1: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:35:43.401  1301  1318 I WindowManager: WIN DEATH: Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}
+12-06 21:35:43.401  1301  1318 W InputManager-JNI: Input channel object '78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity (client)' was disposed without first being removed with the input manager!
+12-06 21:35:43.407  1301  1318 W WindowManager: Changing focus from Window{78c6735 u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} to null displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.RootWindowContainer.performSurfacePlacementNoTrace:774 com.android.server.wm.RootWindowContainer.performSurfacePlacement:756 
+12-06 21:35:43.430   728   728 I BufferQueueDebug: [78c6735 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#599](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:35:43.431   728   728 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#660](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:35:43.715  1301  1334 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver pid=28347 state:3
+12-06 21:35:43.716  1301  1334 W ActivityTaskManager: Force removing ActivityRecord{d17489f u0 com.sovereign.storyweaver/.MainActivity t1544 f}}: app died, no saved state
+12-06 21:35:43.721   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver, state:3, pid:28347, uid:10195, fps:60
+12-06 21:35:43.721   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, pid:28347, STATE_DEAD
+12-06 21:35:43.737   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.sovereign.storyweaver => com.android.launcher3
+12-06 21:35:43.757  1301  1359 I AppsFilter: interaction: PackageSetting{4aac736 com.recoveryforall/10344} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.758  1301  1359 I AppsFilter: interaction: PackageSetting{2ead8e0 com.huntingdog.pro.test/10192} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{bc4ad47 com.sovereign.mantle/10279} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{32ba202 com.calldad.child/10194} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{94255ab com.tacplan.game/10313} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{7782b06 com.huntingdog.pro/10191} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{f68bbcf com.pathfindergod.spoke/10343} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{7e4f5c4 com.sovereign.lexiforge/10345} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{c5ad3f5 com.sovereignatlas.atlas/10281} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{9e8dcdf com.indiosint.app/10307} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{d369d39 com.sovereigntagger/10304} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.759  1301  1359 I AppsFilter: interaction: PackageSetting{2acc6ce com.visionengine.debugoverlay/10311} -> PackageSetting{48972e1 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:43.810  1301  1359 I ActivityManager: Force stopping com.sovereign.storyweaver appid=10195 user=0: pkg removed
+12-06 21:35:43.899 23085 23085 I SafetyLabelChangedBroadcastReceiver: received broadcast packageName: com.sovereign.storyweaver, current user: UserHandle{0}, packageChangeEvent: UPDATE, intent user: UserHandle{0}
+12-06 21:35:44.134  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am force-stop com.sovereign.storyweaver'
+12-06 21:35:44.228  1301  1699 I ActivityManager: Force stopping com.sovereign.storyweaver appid=10195 user=0: from pid 28920
+12-06 21:35:44.238  1301  1411 W PackageConfigPersister: App-specific configuration not found for packageName: com.sovereign.storyweaver and userId: 0
+12-06 21:35:44.238  1301  1699 I AppsFilter: interaction: PackageSetting{1185662 com.recoveryforall/10344} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.238  1301  1699 I AppsFilter: interaction: PackageSetting{8d278b0 com.huntingdog.pro.test/10192} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.238  1301  1699 I AppsFilter: interaction: PackageSetting{a833329 com.sovereign.mantle/10279} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.238  1301  1699 I AppsFilter: interaction: PackageSetting{e2976ae com.calldad.child/10194} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{264bc4f com.tacplan.game/10313} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{a5e6fdc com.huntingdog.pro/10191} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{72d8e5 com.pathfindergod.spoke/10343} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{51a4fba com.sovereign.lexiforge/10345} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{45ace6b com.sovereignatlas.atlas/10281} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{750adc8 com.indiosint.app/10307} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{2fd1e61 com.sovereigntagger/10304} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.239  1301  1699 I AppsFilter: interaction: PackageSetting{50dad86 com.visionengine.debugoverlay/10311} -> PackageSetting{9150335 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:35:44.242  1301  1699 W ActivityManager: Invalid packageName: com.sovereign.storyweaver
+12-06 21:35:44.266  1301  1301 I Telecom : CarModeTracker: Package com.sovereign.storyweaver is not tracked.: SSH.oR@ALM
+12-06 21:35:44.293  1301  1470 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10195, mPackageName='com.sovereign.storyweaver, mAppProcessToken='null'}
+12-06 21:35:44.330  1301  1470 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10195, mPackageName='com.sovereign.storyweaver, mAppProcessToken='null'}
+12-06 21:35:44.340  1301  1301 W AlarmManager: Package com.sovereign.storyweaver, uid 10195 lost permission to set exact alarms!
+12-06 21:35:44.400  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am start -W -n com.sovereign.storyweaver/.MainActivity'
+12-06 21:35:44.585  1936 28992 I ProximityAuth: [RecentAppsMediator] Package added: (user=UserHandle{0}) com.sovereign.storyweaver
+12-06 21:35:44.789  1936 28974 W SQLiteLog: (28) double-quoted string literal: "com.sovereign.storyweaver"
+12-06 21:35:44.889   728   809 E BufferQueueDebug: [ActivityRecord{d0519e4 u0 com.sovereign.storyweaver/.MainActivity#684](this:0xb40000757dac8988,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'ActivityRecord{d0519e4 u0 com.sovereign.storyweaver/.MainActivity#684'
+12-06 21:35:44.890   728   809 I BufferQueueDebug: [ActivityRecord{d0519e4 u0 com.sovereign.storyweaver/.MainActivity#684](this:0xb40000757dac8988,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:44.928  1301  5934 I PowerHalWrapper: <amsBoostResume> last:com.android.launcher3, next:com.sovereign.storyweaver 
+12-06 21:35:44.938  1301  5934 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.sovereign.storyweaver/.MainActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-06 21:35:44.981   728   809 E BufferQueueDebug: [aeae99a Splash Screen com.sovereign.storyweaver#685](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'aeae99a Splash Screen com.sovereign.storyweaver#685'
+12-06 21:35:44.982   728   809 I BufferQueueDebug: [aeae99a Splash Screen com.sovereign.storyweaver#685](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:44.984  1301  1325 I PowerHalWrapper: amsBoostProcessCreate package:com.sovereign.storyweaver 
+12-06 21:35:44.995   728  1400 E BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#686](this:0xb40000757dad6d58,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Splash Screen com.sovereign.storyweaver#686'
+12-06 21:35:44.995   728  1400 I BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#686](this:0xb40000757dad6d58,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:45.023  1301  1335 I ActivityManager: Start proc 29049:com.sovereign.storyweaver/u0a195 for next-top-activity {com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}
+12-06 21:35:45.044  1301  1699 W WindowManager: finishDrawingWindow: Window{aeae99a u0 Splash Screen com.sovereign.storyweaver} mDrawState=DRAW_PENDING
+12-06 21:35:45.060  1301  1326 W WindowManager: real show surface Splash Screen com.sovereign.storyweaver sc:Surface(name=Splash Screen com.sovereign.storyweaver)/@0xb29ff0
+12-06 21:35:45.102   728   809 E BufferQueueDebug: [c032977 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#690](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'c032977 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#690'
+12-06 21:35:45.102   728   809 I BufferQueueDebug: [c032977 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#690](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:45.322 28896 28896 I Finsky  : [2] AIM: AppInfoCacheUpdater -> invalidating apps: [com.sovereign.storyweaver]
+12-06 21:35:45.351 28896 29086 I Finsky  : [62] Asset module broadcast after update successful for package com.sovereign.storyweaver.
+12-06 21:35:45.421  1301  5925 I PowerHalWrapper: amsBoostNotify pid:29049,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:35:45.421  1301  5925 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=29049 state:1
+12-06 21:35:45.428   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:1, pid:29049, uid:10195, fps:60
+12-06 21:35:45.428   708   786 I libPowerHal: [perfNotifyAppState] foreground:com.sovereign.storyweaver, pid:29049, uid:10195
+12-06 21:35:45.432   708   725 I mtkpower@impl: [notifyAppState] pc:1, com.android.launcher3 => com.sovereign.storyweaver
+12-06 21:35:46.874  1301  5931 W WindowManager: com.sovereign.storyweaver is normal. diffFlag = false
+12-06 21:35:46.875   728   808 E BufferQueueDebug: [a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#691](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#691'
+12-06 21:35:46.875   728   808 I BufferQueueDebug: [a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#691](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:47.828   728   808 E BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692'
+12-06 21:35:47.828   728   808 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:47.832  1301  5931 W WindowManager: Changing focus from null to Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.WindowManagerService.relayoutWindow:2533 com.android.server.wm.Session.relayout:259 
+12-06 21:35:47.837  1301  5931 I WindowManager: Relayout Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}: oldVis=4 newVis=0 focusMayChange = true requestedWidth = 720 requestedHeight = 1612 outFrames = ClientWindowFrames{frame=[0,0][720,1612] display=[0,0][720,1612] parentFrame=[0,0][0,0]} outSurfaceControl = Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x607ff9c
+12-06 21:35:47.944  1301  1370 W WindowManager: finishDrawingWindow: Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} mDrawState=DRAW_PENDING
+12-06 21:35:47.946 29049 29049 I StoryWeaver: Thermal status=0 decision=Decision(fpsCap=30, disableParticles=false)
+12-06 21:35:47.947   728   808 E BufferQueueDebug: [Surface(name=a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xff18da5 - animation-leash of starting_reveal#695](this:0xb40000757daeac48,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xff18da5 - animation-leash of starting_reveal#695'
+12-06 21:35:47.947   728   808 I BufferQueueDebug: [Surface(name=a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xff18da5 - animation-leash of starting_reveal#695](this:0xb40000757daeac48,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:47.950  1301  1326 W WindowManager: real show surface com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity sc:Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x59fc57a
+12-06 21:35:47.954  1301  1322 I ActivityTaskManager: Displayed com.sovereign.storyweaver/.MainActivity for user 0: +3s105ms
+12-06 21:35:47.971   728   809 E BufferQueueDebug: [Surface(name=aeae99a Splash Screen com.sovereign.storyweaver)/@0x2925f21 - animation-leash of window_animation#696](this:0xb40000757dacb718,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=aeae99a Splash Screen com.sovereign.storyweaver)/@0x2925f21 - animation-leash of window_animation#696'
+12-06 21:35:47.972   728   809 I BufferQueueDebug: [Surface(name=aeae99a Splash Screen com.sovereign.storyweaver)/@0x2925f21 - animation-leash of window_animation#696](this:0xb40000757dacb718,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:35:47.983  1301  5931 W InputManager-JNI: Input channel object 'aeae99a Splash Screen com.sovereign.storyweaver (client)' was disposed without first being removed with the input manager!
+12-06 21:35:47.988  1301  1325 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:35:48.026   728   728 I BufferQueueDebug: [Surface(name=aeae99a Splash Screen com.sovereign.storyweaver)/@0x2925f21 - animation-leash of window_animation#696](this:0xb40000757dacb718,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:35:48.026   728   728 I BufferQueueDebug: [aeae99a Splash Screen com.sovereign.storyweaver#685](this:0xb40000757dace4a8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:35:48.052  1301  5937 I ImeTracker: com.sovereign.storyweaver:8f7618da: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-06 21:35:48.053  1301  5937 I ImeTracker: com.sovereign.storyweaver:8f7618da: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:35:48.069  2869  2869 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1614 onStartInput(EditorInfo{EditorInfo{packageName=com.sovereign.storyweaver, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[], initialToolType=0}}, false)
+12-06 21:35:48.154 29049 29049 I StoryWeaver: Room mode=COMPOSE_FALLBACK totalMem=2953060352 minimal=false
+12-06 21:35:49.169   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.83 dur=1211.85 max=1211.85 min=1211.85
+12-06 21:35:50.159   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:5, pid:29049, uid:10195, fps:120
+12-06 21:36:02.637   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.30 dur=13467.53 max=12912.11 min=16.71
+12-06 21:36:08.378   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.17 dur=5741.06 max=5741.06 min=5741.06
+12-06 21:36:29.100   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.05 dur=20722.75 max=20722.75 min=20722.75
+12-06 21:36:30.088   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:5, pid:29049, uid:10195, fps:60
+12-06 21:36:46.660   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.28 dur=17559.21 max=17154.38 min=16.63
+12-06 21:36:47.672   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=50.40 dur=1011.98 max=84.97 min=14.96
+12-06 21:36:58.518   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.92 dur=10846.26 max=10073.85 min=14.96
+12-06 21:36:59.859   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=6.71 dur=1340.89 max=1059.51 min=14.95
+12-06 21:37:00.869   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=44.55 dur=1010.15 max=99.91 min=14.94
+12-06 21:37:01.878   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=44.59 dur=1009.30 max=84.85 min=14.77
+12-06 21:37:03.192   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=15.22 dur=1313.85 max=842.73 min=14.91
+12-06 21:37:04.201   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=45.57 dur=1009.36 max=84.22 min=14.75
+12-06 21:37:15.869   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.86 dur=11667.50 max=11499.46 min=14.97
+12-06 21:37:21.319  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am force-stop com.sovereign.storyweaver'
+12-06 21:37:21.377  1301  5931 I ActivityManager: Force stopping com.sovereign.storyweaver appid=10195 user=0: from pid 29410
+12-06 21:37:21.388  1301  5931 I ActivityManager: Killing 29049:com.sovereign.storyweaver/u0a195 (adj 0): stop com.sovereign.storyweaver due to from pid 29410
+12-06 21:37:21.394  1301  5931 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver pid=29049 state:3
+12-06 21:37:21.394   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver, state:3, pid:29049, uid:10195, fps:60
+12-06 21:37:21.394   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, pid:29049, STATE_DEAD
+12-06 21:37:21.395  1301  5931 W ActivityTaskManager: Force removing ActivityRecord{d0519e4 u0 com.sovereign.storyweaver/.MainActivity t1545 f}}: app died, no saved state
+12-06 21:37:21.399  1301  5931 W WindowManager: Changing focus from Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} to null displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.ActivityRecord.onRemovedFromDisplay:4419 com.android.server.wm.DisplayContent.removeAppToken:1526 
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{1185662 com.recoveryforall/10344} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{8d278b0 com.huntingdog.pro.test/10192} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{a833329 com.sovereign.mantle/10279} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{e2976ae com.calldad.child/10194} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{264bc4f com.tacplan.game/10313} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{a5e6fdc com.huntingdog.pro/10191} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{72d8e5 com.pathfindergod.spoke/10343} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.428  1301  5931 I AppsFilter: interaction: PackageSetting{51a4fba com.sovereign.lexiforge/10345} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.430  1301  5931 I AppsFilter: interaction: PackageSetting{45ace6b com.sovereignatlas.atlas/10281} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.430  1301  5931 I AppsFilter: interaction: PackageSetting{750adc8 com.indiosint.app/10307} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.430  1301  5931 I AppsFilter: interaction: PackageSetting{2fd1e61 com.sovereigntagger/10304} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.430  1301  5931 I AppsFilter: interaction: PackageSetting{50dad86 com.visionengine.debugoverlay/10311} -> PackageSetting{9e1bf02 com.sovereign.storyweaver/10195} BLOCKED
+12-06 21:37:21.433  1301  5931 W ActivityManager: Invalid packageName: com.sovereign.storyweaver
+12-06 21:37:21.462  1301  2083 I ImeTracker: com.sovereign.storyweaver:8de98125: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_REMOVE_CLIENT
+12-06 21:37:21.462  1301  2083 I ImeTracker: com.sovereign.storyweaver:8de98125: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:37:21.471  1301  2086 I WindowManager: WIN DEATH: Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}
+12-06 21:37:21.472  1301  2086 W InputManager-JNI: Input channel object 'a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity (client)' was disposed without first being removed with the input manager!
+12-06 21:37:21.479  1301  2086 W WindowManager: Failed to deliver inset control state change to w=Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity EXITING}
+12-06 21:37:21.561  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:am start -W -n com.sovereign.storyweaver/.MainActivity'
+12-06 21:37:21.593  1301  5931 W WindowManager: Exception thrown during dispatchAppVisibility Window{a433b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity EXITING}
+12-06 21:37:21.626   728   728 I BufferQueueDebug: [c032977 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#690](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:21.642   728   728 I BufferQueueDebug: [ActivityRecord{d0519e4 u0 com.sovereign.storyweaver/.MainActivity#684](this:0xb40000757dac8988,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:21.643   728   728 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#692](this:0xb40000757dad1238,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:21.644   728   728 I BufferQueueDebug: [a433b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#691](this:0xb40000757dae7eb8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:21.672  1301  1882 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:37:21.676   708   725 I mtkpower@impl: [notifyAppState] pc:0, com.sovereign.storyweaver => com.android.launcher3
+12-06 21:37:21.677   728  1400 E BufferQueueDebug: [ActivityRecord{5750329 u0 com.sovereign.storyweaver/.MainActivity#712](this:0xb40000757dac8988,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'ActivityRecord{5750329 u0 com.sovereign.storyweaver/.MainActivity#712'
+12-06 21:37:21.677   728  1400 I BufferQueueDebug: [ActivityRecord{5750329 u0 com.sovereign.storyweaver/.MainActivity#712](this:0xb40000757dac8988,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:21.683  1301  1882 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:37:21.686  1301  1882 I PowerHalWrapper: <amsBoostResume> last:null, next:com.sovereign.storyweaver 
+12-06 21:37:21.694  1301  1882 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.sovereign.storyweaver/.MainActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-06 21:37:21.705   728  1400 E BufferQueueDebug: [73e1e6b Splash Screen com.sovereign.storyweaver#713](this:0xb40000757dac2e68,id:-1,api:0,p:-1,c:-1) id info cannot be read from '73e1e6b Splash Screen com.sovereign.storyweaver#713'
+12-06 21:37:21.705   728  1400 I BufferQueueDebug: [73e1e6b Splash Screen com.sovereign.storyweaver#713](this:0xb40000757dac2e68,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:21.725   728  1400 E BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#714](this:0xb40000757da62148,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Splash Screen com.sovereign.storyweaver#714'
+12-06 21:37:21.726   728  1400 I BufferQueueDebug: [Splash Screen com.sovereign.storyweaver#714](this:0xb40000757da62148,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:21.735  1301  1325 I PowerHalWrapper: amsBoostProcessCreate package:com.sovereign.storyweaver 
+12-06 21:37:21.755  1301  5934 W WindowManager: finishDrawingWindow: Window{73e1e6b u0 Splash Screen com.sovereign.storyweaver} mDrawState=DRAW_PENDING
+12-06 21:37:21.758  1301  1326 W WindowManager: real show surface Splash Screen com.sovereign.storyweaver sc:Surface(name=Splash Screen com.sovereign.storyweaver)/@0xed50f9d
+12-06 21:37:21.768  1301  1335 I ActivityManager: Start proc 29425:com.sovereign.storyweaver/u0a195 for next-top-activity {com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}
+12-06 21:37:21.772   728  1195 E BufferQueueDebug: [42988b0 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#718](this:0xb40000757dab7828,id:-1,api:0,p:-1,c:-1) id info cannot be read from '42988b0 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#718'
+12-06 21:37:21.773   728  1195 I BufferQueueDebug: [42988b0 ActivityRecordInputSink com.sovereign.storyweaver/.MainActivity#718](this:0xb40000757dab7828,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:21.947  1301  5934 I PowerHalWrapper: amsBoostNotify pid:29425,activity:com.sovereign.storyweaver.MainActivity, package:com.sovereign.storyweaver, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:37:21.948  1301  5934 I mtkpower_client: [Legacy][PowerHal_Wrap_notifyAppState] com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity pid=29425 state:1
+12-06 21:37:21.949   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:1, pid:29425, uid:10195, fps:60
+12-06 21:37:21.949   708   786 I libPowerHal: [perfNotifyAppState] foreground:com.sovereign.storyweaver, pid:29425, uid:10195
+12-06 21:37:21.962   708   725 I mtkpower@impl: [notifyAppState] pc:1, com.android.launcher3 => com.sovereign.storyweaver
+12-06 21:37:23.235  1301  5952 W WindowManager: com.sovereign.storyweaver is normal. diffFlag = false
+12-06 21:37:23.236   728   808 E BufferQueueDebug: [5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#719](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) id info cannot be read from '5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#719'
+12-06 21:37:23.236   728   808 I BufferQueueDebug: [5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#719](this:0xb40000757daac1e8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:24.177   728   808 E BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720'
+12-06 21:37:24.177   728   808 I BufferQueueDebug: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:24.181  1301  5952 W WindowManager: Changing focus from null to Window{5132e4b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} displayId=0 Callers=com.android.server.wm.RootWindowContainer.updateFocusedWindowLocked:455 com.android.server.wm.WindowManagerService.updateFocusedWindowLocked:6244 com.android.server.wm.WindowManagerService.relayoutWindow:2533 com.android.server.wm.Session.relayout:259 
+12-06 21:37:24.187  1301  5952 I WindowManager: Relayout Window{5132e4b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity}: oldVis=4 newVis=0 focusMayChange = true requestedWidth = 720 requestedHeight = 1612 outFrames = ClientWindowFrames{frame=[0,0][720,1612] display=[0,0][720,1612] parentFrame=[0,0][0,0]} outSurfaceControl = Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xbf7b11f
+12-06 21:37:24.291  1301  5952 W WindowManager: finishDrawingWindow: Window{5132e4b u0 com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity} mDrawState=DRAW_PENDING
+12-06 21:37:24.294 29425 29425 I StoryWeaver: Thermal status=0 decision=Decision(fpsCap=30, disableParticles=false)
+12-06 21:37:24.294   728  1195 E BufferQueueDebug: [Surface(name=5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xd680c6c - animation-leash of starting_reveal#723](this:0xb40000757dab4a98,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xd680c6c - animation-leash of starting_reveal#723'
+12-06 21:37:24.294   728  1195 I BufferQueueDebug: [Surface(name=5132e4b com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0xd680c6c - animation-leash of starting_reveal#723](this:0xb40000757dab4a98,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:24.297  1301  1326 W WindowManager: real show surface com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity sc:Surface(name=com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity)/@0x9e6235
+12-06 21:37:24.304  1301  1322 I ActivityTaskManager: Displayed com.sovereign.storyweaver/.MainActivity for user 0: +2s643ms
+12-06 21:37:24.330   728  1400 E BufferQueueDebug: [Surface(name=73e1e6b Splash Screen com.sovereign.storyweaver)/@0xaff8358 - animation-leash of window_animation#724](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:-1) id info cannot be read from 'Surface(name=73e1e6b Splash Screen com.sovereign.storyweaver)/@0xaff8358 - animation-leash of window_animation#724'
+12-06 21:37:24.331   728  1400 I BufferQueueDebug: [Surface(name=73e1e6b Splash Screen com.sovereign.storyweaver)/@0xaff8358 - animation-leash of window_animation#724](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:-1) BufferQueue core=(728:/system/bin/surfaceflinger)
+12-06 21:37:24.345  1301  5952 W InputManager-JNI: Input channel object '73e1e6b Splash Screen com.sovereign.storyweaver (client)' was disposed without first being removed with the input manager!
+12-06 21:37:24.354  1301  1325 I PowerHalWrapper: amsBoostNotify pid:1770,activity:com.android.launcher3.uioverrides.QuickstepLauncher, package:com.android.launcher3, mProcessCreatePackcom.sovereign.storyweaver 
+12-06 21:37:24.372   728   728 I BufferQueueDebug: [Surface(name=73e1e6b Splash Screen com.sovereign.storyweaver)/@0xaff8358 - animation-leash of window_animation#724](this:0xb40000757da3d0f8,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:24.372   728   728 I BufferQueueDebug: [73e1e6b Splash Screen com.sovereign.storyweaver#713](this:0xb40000757dac2e68,id:-1,api:0,p:-1,c:728) onDestructor()
+12-06 21:37:24.385  1301  5939 I ImeTracker: com.sovereign.storyweaver:c8946c61: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-06 21:37:24.385  1301  5939 I ImeTracker: com.sovereign.storyweaver:c8946c61: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-06 21:37:24.407  2869  2869 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1614 onStartInput(EditorInfo{EditorInfo{packageName=com.sovereign.storyweaver, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[], initialToolType=0}}, false)
+12-06 21:37:24.496 29425 29425 I StoryWeaver: Room mode=COMPOSE_FALLBACK totalMem=2953060352 minimal=false
+12-06 21:37:25.498   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.84 dur=1194.90 max=1194.90 min=1194.90
+12-06 21:37:26.484   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:5, pid:29425, uid:10195, fps:90
+12-06 21:37:30.970   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.73 dur=5471.50 max=4966.38 min=16.75
+12-06 21:37:34.403   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.58 dur=3433.65 max=3416.97 min=16.68
+12-06 21:37:41.879   728   728 I BufferQueueProducer: [com.sovereign.storyweaver/com.sovereign.storyweaver.MainActivity#720](this:0xb40000757daa66c8,id:-1,api:0,p:-1,c:728) queueBuffer: fps=0.13 dur=7475.32 max=7475.32 min=7475.32
+12-06 21:37:43.347   708   786 I libPowerHal: [perfNotifyAppState] pack:com.sovereign.storyweaver, act:com.sovereign.storyweaver.MainActivity, state:5, pid:29425, uid:10195, fps:-1
+12-06 21:37:46.888  2870  2870 I adbd    : adbd service requested 'shell,v2,TERM=xterm-256color,raw:pidof com.sovereign.storyweaver'

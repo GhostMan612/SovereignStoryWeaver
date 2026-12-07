@@ -39,6 +39,10 @@ class BookContentRepository(
 
     suspend fun title(bookId: String): String =
         withContext(Dispatchers.IO) { bookContentDb.bookTitle(bookId) }
+
+    /** WO-003 library listing (progress merged by the caller from UserStateRepository). */
+    suspend fun libraryBooks(): List<com.sovereign.storyweaver.domain.LibraryBook> =
+        withContext(Dispatchers.IO) { bookContentDb.libraryBooks() }
 }
 
 class UserStateRepository(private val userStateDb: UserStateDatabase) {
@@ -54,6 +58,9 @@ class UserStateRepository(private val userStateDb: UserStateDatabase) {
         withContext(Dispatchers.IO) { userStateDb.saveProgress(progress) }
         _progress.value = progress
     }
+
+    suspend fun allProgress(): List<ReadingProgress> =
+        withContext(Dispatchers.IO) { userStateDb.allProgress() }
 
     /** WO-002 §1.4: room preset + Minimal Mode preference persisted in user_state.db. */
     data class RoomPrefs(val presetKey: String = "cozy_hearth", val minimalMode: Boolean = false)

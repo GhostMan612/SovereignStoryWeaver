@@ -7,7 +7,10 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +28,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.sovereign.storyweaver.data.FileComicPageStore
+import com.sovereign.storyweaver.data.SafBookImporter
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
 import com.sovereign.storyweaver.data.UserStateRepository
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
 import com.sovereign.storyweaver.domain.CompanionVisualState
+import com.sovereign.storyweaver.domain.LibraryBook
 import com.sovereign.storyweaver.domain.ReadingProgress
 import com.sovereign.storyweaver.domain.RoomPreset
 import com.sovereign.storyweaver.godot.ComposeFallbackRoomBridge
@@ -39,6 +45,8 @@ import com.sovereign.storyweaver.godot.RoomModeSelector
 import com.sovereign.storyweaver.godot.RoomPresets
 import com.sovereign.storyweaver.godot.StoryWeaverGodotFragment
 import com.sovereign.storyweaver.godot.ThermalPolicy
+import com.sovereign.storyweaver.ui.ComicViewport
+import com.sovereign.storyweaver.ui.LibraryScreen
 import com.sovereign.storyweaver.ui.ReaderScreen
 import com.sovereign.storyweaver.ui.RoomSettingsSheet
 import kotlinx.coroutines.CoroutineScope
@@ -48,18 +56,20 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
- * Entry point (WO-001 + WO-002): opens the two databases, imports the seed
- * book, restores progress + room prefs, then mounts either the Godot 4
- * virtual room ([StoryWeaverGodotFragment] behind the translucent reader)
- * or the Compose fallback backdrop per [RoomModeSelector].
- * WO-001 invariants preserved: bundled SQLite, two-DB split, SQL spoiler
- * barrier, zero keys.
+ * Entry point (WO-001 + WO-002 + WO-003): two databases, seed import,
+ * library of imported books (SAF EPUB/CBZ/TXT), minimal reader or comic
+ * viewport, and the Godot room hosted in ONE stable container at the root
+ * (WO-003) so content switching never detaches the fragment view.
+ * Engine init is once-per-process; pause/resume via lifecycle caps.
  */
 class MainActivity : FragmentActivity() {
     private val fallbackBridge = ComposeFallbackRoomBridge()
     private lateinit var databases: StoryWeaverDatabases
+    private lateinit var pageStore: FileComicPageStore
+    private lateinit var safImporter: SafBookImporter
 
     /** Survives onPause/onDestroy races: progress MUST persist even if the Activity is torn down. */
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,6 +80,7 @@ class MainActivity : FragmentActivity() {
 
     @Volatile private var currentProgress: ReadingProgress? = null
     @Volatile private var currentPresetKey: String = "cozy_hearth"
+    @Volatile private var godotShouldRender: Boolean = false
     @Volatile private var lastThermalDecision = ThermalPolicy.Decision(
         fpsCap = ThermalPolicy.DEFAULT_FPS_CAP,
         disableParticles = false
@@ -81,6 +92,13 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         databases = StoryWeaverDatabases(applicationContext)
+        pageStore = FileComicPageStore(File(filesDir, "books"))
+        safImporter = SafBookImporter(
+            contentResolver = contentResolver,
+            bookContentDb = databases.bookContentDatabase,
+            cacheDir = cacheDir,
+            pageStore = pageStore
+        )
         registerThermalListener()
 
         setContent {
@@ -88,11 +106,19 @@ class MainActivity : FragmentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var loading by remember { mutableStateOf(true) }
                     var title by remember { mutableStateOf("SovereignStoryWeaver") }
+                    var libraryBooks by remember { mutableStateOf<List<LibraryBook>>(emptyList()) }
+                    var showLibrary by remember { mutableStateOf(false) }
+                    var importing by remember { mutableStateOf(false) }
+                    var importStatus by remember { mutableStateOf<String?>(null) }
+                    var currentBookId by remember { mutableStateOf<String?>(null) }
+                    var isComic by remember { mutableStateOf(false) }
                     var chapters by remember { mutableStateOf<List<ChapterRange>>(emptyList()) }
                     var sentences by remember { mutableStateOf<List<CanonicalSentence>>(emptyList()) }
                     var cursorOrder by remember { mutableStateOf(0) }
-                    var loadedBookId by remember { mutableStateOf("") }
+                    var comicPages by remember { mutableStateOf<List<File>>(emptyList()) }
+                    var comicCursorPage by remember { mutableStateOf(0) }
                     var roomMode by remember { mutableStateOf(RoomMode.COMPOSE_FALLBACK) }
+                    var godotMounted by remember { mutableStateOf(false) }
                     var minimalMode by remember { mutableStateOf(false) }
                     var presetKey by remember { mutableStateOf("cozy_hearth") }
                     var showSettings by remember { mutableStateOf(false) }
@@ -102,6 +128,8 @@ class MainActivity : FragmentActivity() {
                     SideEffect {
                         onCompanionStateUi = { label -> companionLabel = label }
                         currentPresetKey = presetKey
+                        godotShouldRender =
+                            godotMounted && roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
                     }
 
                     fun applyPreset(preset: RoomPreset) {
@@ -114,35 +142,100 @@ class MainActivity : FragmentActivity() {
                         godotBridge?.setThermalMode(lastThermalDecision)
                     }
 
+                    suspend fun refreshLibrary(): List<LibraryBook> {
+                        val books = databases.bookContentRepository.libraryBooks()
+                        val progress = databases.userStateRepository.allProgress()
+                            .associateBy { it.bookId }
+                        return books.map { book ->
+                            book.copy(
+                                progressOrder = progress[book.bookId]?.currentGlobalOrder ?: 0
+                            )
+                        }
+                    }
+
+                    fun openBook(book: LibraryBook) {
+                        lifecycleScope.launch {
+                            currentBookId = book.bookId
+                            title = book.title
+                            if (book.isComic) {
+                                val loaded = withContext(Dispatchers.IO) {
+                                    val pages = pageStore.listPages(book.bookId)
+                                    val progress = databases.userStateRepository.load(book.bookId)
+                                    pages to progress
+                                }
+                                comicPages = loaded.first
+                                comicCursorPage = loaded.second?.currentGlobalOrder ?: 0
+                                isComic = true
+                                currentProgress = ReadingProgress(
+                                    bookId = book.bookId,
+                                    currentGlobalOrder = comicCursorPage,
+                                    currentSentenceId = "page:$comicCursorPage"
+                                )
+                            } else {
+                                val loaded = withContext(Dispatchers.IO) {
+                                    val chs = databases.bookContentRepository.chapters(book.bookId)
+                                    val sents = databases.bookContentRepository.sentences(book.bookId)
+                                    val progress = databases.userStateRepository.load(book.bookId)
+                                    LoadedText(chs, sents, progress)
+                                }
+                                chapters = loaded.chapters
+                                sentences = loaded.sentences
+                                isComic = false
+                                val progress = loaded.progress ?: ReadingProgress(
+                                    bookId = book.bookId,
+                                    currentGlobalOrder = 0,
+                                    currentSentenceId = loaded.sentences.firstOrNull()?.sentenceId ?: "ch00:000:000"
+                                )
+                                currentProgress = progress
+                                cursorOrder = progress.currentGlobalOrder
+                            }
+                            showLibrary = false
+                        }
+                    }
+
+                    val importLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            importing = true
+                            importStatus = null
+                            lifecycleScope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        safImporter.importFromUri(uri.toString())
+                                    }
+                                }
+                                importing = false
+                                result.onSuccess { bookId ->
+                                    val refreshed = refreshLibrary()
+                                    libraryBooks = refreshed
+                                    val book = refreshed.firstOrNull { it.bookId == bookId }
+                                    importStatus = "Imported ${book?.title ?: "book"}"
+                                    if (book != null) openBook(book) else showLibrary = true
+                                }.onFailure { error ->
+                                    Log.e(TAG, "SAF import failed", error)
+                                    importStatus = "Import failed: ${error.message}"
+                                    showLibrary = true
+                                }
+                            }
+                        }
+                    }
+
                     LaunchedEffect(Unit) {
                         try {
                             val loaded = withContext(Dispatchers.IO) {
                                 databases.bookContentDatabase.ensureSchema()
                                 databases.userStateDatabase.ensureSchema()
                                 val seedBytes = assets.open("seed/seed_book.json").use { it.readBytes() }
-                                val id = databases.bookContentRepository.importSeedIfNeeded(seedBytes)
-                                val chs = databases.bookContentRepository.chapters(id)
-                                val sents = databases.bookContentRepository.sentences(id)
-                                val saved = databases.userStateRepository.load(id)
+                                val seedId = databases.bookContentRepository.importSeedIfNeeded(seedBytes)
                                 val prefs = databases.userStateRepository.loadRoomPrefs()
-                                val bookTitle = databases.bookContentRepository.title(id)
                                 val manifestErrors = validateRoomManifest()
-                                Loaded(id, bookTitle, chs, sents, saved, prefs, manifestErrors)
+                                Loaded(seedId, prefs, manifestErrors)
                             }
                             if (loaded.manifestErrors.isNotEmpty()) {
                                 Log.w(TAG, "Room manifest validation: ${loaded.manifestErrors}")
                             }
-                            loadedBookId = loaded.bookId
-                            chapters = loaded.chapters
-                            sentences = loaded.sentences
-                            val progress = loaded.progress ?: ReadingProgress(
-                                bookId = loaded.bookId,
-                                currentGlobalOrder = 0,
-                                currentSentenceId = loaded.sentences.firstOrNull()?.sentenceId ?: "ch00:000:000"
-                            )
-                            currentProgress = progress
-                            cursorOrder = progress.currentGlobalOrder
-                            title = loaded.bookTitle
+                            libraryBooks = refreshLibrary()
                             presetKey = loaded.prefs.presetKey
                             currentPresetKey = loaded.prefs.presetKey
                             minimalMode = loaded.prefs.minimalMode
@@ -160,15 +253,20 @@ class MainActivity : FragmentActivity() {
                                 RoomPresets.byKey(loaded.prefs.presetKey) ?: RoomPresets.catalog.first()
                             )
                             loading = false
+                            // WO-001 behavior: auto-open the seed book on first launch.
+                            libraryBooks.firstOrNull { it.bookId == loaded.seedBookId }
+                                ?.let { openBook(it) }
                         } catch (t: Throwable) {
-                            Log.e(TAG, "Seed load failed", t)
+                            Log.e(TAG, "Startup load failed", t)
+                            importStatus = "Seed book failed to load — see logcat (StoryWeaver tag)."
                             loading = false
                         }
                     }
 
                     // Mount the Godot fragment once the container view exists.
                     LaunchedEffect(roomMode) {
-                        if (roomMode == RoomMode.GODOT) {
+                        if (roomMode == RoomMode.GODOT && !godotMounted) {
+                            godotMounted = true
                             var mounted = false
                             repeat(10) {
                                 if (ensureGodotFragment(godotContainerId, onReady = ::pushPresetAndThermal)) {
@@ -179,77 +277,111 @@ class MainActivity : FragmentActivity() {
                             }
                             if (!mounted) {
                                 Log.e(TAG, "Godot mount failed after retries; Compose fallback active")
+                                godotMounted = false
                                 roomMode = RoomMode.COMPOSE_FALLBACK
                             }
-                            // Success path intentionally does NOT emit yet: signals
-                            // before native registration are dropped by GodotPlugin.
-                            // pushPresetAndThermal runs from onGodotMainLoopStarted.
                         }
                     }
 
-                    if (loading) {
-                        Text(
-                            "Loading seed book…",
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(24.dp)
-                        )
-                    } else if (sentences.isEmpty()) {
-                        Text(
-                            "Seed book failed to load. See logcat (StoryWeaver tag).",
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(24.dp)
-                        )
-                    } else {
-                        ReaderScreen(
-                            title = title,
-                            chapters = chapters,
-                            sentences = sentences,
-                            cursorOrder = cursorOrder,
-                            bookId = loadedBookId,
-                            ragEngine = databases.ragEngine,
-                            roomBridge = fallbackBridge,
-                            onCursorChange = { sentence ->
-                                cursorOrder = sentence.globalOrder
-                                val progress = ReadingProgress(
-                                    bookId = sentence.bookId,
-                                    currentGlobalOrder = sentence.globalOrder,
-                                    currentSentenceId = sentence.sentenceId
-                                )
-                                currentProgress = progress
-                                lifecycleScope.launch {
-                                    databases.userStateRepository.save(progress)
-                                }
-                            },
-                            backdrop = if (roomMode == RoomMode.GODOT) {
-                                {
-                                    // Fragment stays mounted for the process lifetime
-                                    // (engine init is once-per-process); Minimal Mode
-                                    // hides the container + caps lifecycle instead of
-                                    // remove/re-add (which aborts natively on re-init).
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            FrameLayout(ctx).apply { id = godotContainerId }
-                                        },
-                                        update = { view ->
-                                            view.visibility =
-                                                if (minimalMode) View.GONE else View.VISIBLE
-                                            view.isEnabled = !minimalMode
-                                        },
-                                        modifier = Modifier.fillMaxSize()
+                    // Pause rendering whenever the room is not the visible backdrop.
+                    LaunchedEffect(roomMode, minimalMode, showLibrary, godotMounted) {
+                        if (godotMounted) {
+                            val active = roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
+                            setGodotMaxLifecycle(
+                                if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED
+                            )
+                        }
+                    }
+
+                    Box(Modifier.fillMaxSize()) {
+                        // Stable root backdrop container (WO-003): composed once,
+                        // never removed while mounted, behind all content screens.
+                        if (godotMounted) {
+                            val godotVisible =
+                                roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
+                            AndroidView(
+                                factory = { ctx ->
+                                    FrameLayout(ctx).apply { id = godotContainerId }
+                                },
+                                update = { view ->
+                                    view.visibility =
+                                        if (godotVisible) View.VISIBLE else View.GONE
+                                    view.isEnabled = godotVisible
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        when {
+                            loading -> Text(
+                                "Loading seed book…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(24.dp)
+                            )
+
+                            showLibrary || currentBookId == null -> LibraryScreen(
+                                books = libraryBooks,
+                                importing = importing,
+                                statusMessage = importStatus,
+                                hasCurrentBook = currentBookId != null,
+                                onImportClick = { importLauncher.launch(SAF_MIME_TYPES) },
+                                onBookClick = { book -> openBook(book) },
+                                onBack = { showLibrary = false }
+                            )
+
+                            isComic -> ComicViewport(
+                                title = title,
+                                pages = comicPages,
+                                cursorPage = comicCursorPage,
+                                fillBackground = minimalMode || !godotMounted,
+                                onPageTap = { pageIdx ->
+                                    comicCursorPage = pageIdx
+                                    val bookId = currentBookId ?: return@ComicViewport
+                                    val progress = ReadingProgress(
+                                        bookId = bookId,
+                                        currentGlobalOrder = pageIdx,
+                                        currentSentenceId = "page:$pageIdx"
                                     )
-                                }
-                            } else {
-                                null
-                            },
-                            roomStatusSuffix = if (roomMode == RoomMode.GODOT && !minimalMode) {
-                                "Godot 4 room"
-                            } else {
-                                "Compose fallback"
-                            },
-                            companionLabel = companionLabel,
-                            onOpenSettings = { showSettings = true },
-                            onVoiceTurn = { handleVoiceTurn() }
-                        )
+                                    currentProgress = progress
+                                    lifecycleScope.launch {
+                                        databases.userStateRepository.save(progress)
+                                    }
+                                },
+                                onOpenLibrary = { showLibrary = true }
+                            )
+
+                            else -> ReaderScreen(
+                                title = title,
+                                chapters = chapters,
+                                sentences = sentences,
+                                cursorOrder = cursorOrder,
+                                bookId = currentBookId.orEmpty(),
+                                ragEngine = databases.ragEngine,
+                                roomBridge = fallbackBridge,
+                                onCursorChange = { sentence ->
+                                    cursorOrder = sentence.globalOrder
+                                    val progress = ReadingProgress(
+                                        bookId = sentence.bookId,
+                                        currentGlobalOrder = sentence.globalOrder,
+                                        currentSentenceId = sentence.sentenceId
+                                    )
+                                    currentProgress = progress
+                                    lifecycleScope.launch {
+                                        databases.userStateRepository.save(progress)
+                                    }
+                                },
+                                drawFallbackGradient = minimalMode || !godotMounted,
+                                roomStatusSuffix = if (roomMode == RoomMode.GODOT && !minimalMode && godotMounted) {
+                                    "Godot 4 room"
+                                } else {
+                                    "Compose fallback"
+                                },
+                                companionLabel = companionLabel,
+                                onOpenSettings = { showSettings = true },
+                                onVoiceTurn = { handleVoiceTurn() },
+                                onOpenLibrary = { showLibrary = true }
+                            )
+                        }
 
                         RoomSettingsSheet(
                             visible = showSettings,
@@ -262,17 +394,12 @@ class MainActivity : FragmentActivity() {
                                         UserStateRepository.RoomPrefs(presetKey, newMinimal)
                                     )
                                 }
-                                if (newMinimal) {
-                                    setGodotMaxLifecycle(Lifecycle.State.CREATED)
-                                } else {
+                                if (!newMinimal) {
                                     roomMode = RoomModeSelector.select(
                                         totalMemBytes = totalMemBytes(),
                                         minimalMode = false,
                                         godotInitFailed = godotInitFailed
                                     )
-                                    if (roomMode == RoomMode.GODOT) {
-                                        setGodotMaxLifecycle(Lifecycle.State.RESUMED)
-                                    }
                                 }
                             },
                             onPresetSelected = { preset ->
@@ -386,7 +513,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        setGodotMaxLifecycle(Lifecycle.State.RESUMED)
+        if (godotShouldRender) {
+            setGodotMaxLifecycle(Lifecycle.State.RESUMED)
+        }
     }
 
     override fun onStop() {
@@ -419,13 +548,15 @@ class MainActivity : FragmentActivity() {
     }
 
     private data class Loaded(
-        val bookId: String,
-        val bookTitle: String,
-        val chapters: List<ChapterRange>,
-        val sentences: List<CanonicalSentence>,
-        val progress: ReadingProgress?,
+        val seedBookId: String,
         val prefs: UserStateRepository.RoomPrefs,
         val manifestErrors: List<String>
+    )
+
+    private data class LoadedText(
+        val chapters: List<ChapterRange>,
+        val sentences: List<CanonicalSentence>,
+        val progress: ReadingProgress?
     )
 
     private companion object {
@@ -433,5 +564,12 @@ class MainActivity : FragmentActivity() {
         const val GODOT_FRAGMENT_TAG = "storyweaver-godot-room"
         const val GODOT_PACK_ASSET = "sovereign_room.pck"
         const val GODOT_SCENE_REL = "rooms/cozy_study_2d.tscn"
+        val SAF_MIME_TYPES = arrayOf(
+            "application/epub+zip",
+            "application/x-cbz",
+            "application/vnd.comicbook+zip",
+            "application/zip",
+            "text/plain"
+        )
     }
 }

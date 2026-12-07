@@ -79,6 +79,26 @@ SovereignStoryWeaver/
 - **JVM gate:** 20/20 tests (13 WO-001 + 7 WO-002: preset JSON, RMS throttle,
   thermal threshold, low-RAM selector, manifest/pack validation).
 
+## WO-003 Status (2026-12-06): SAF EPUB/CBZ Import, Library & Comic Viewport — DONE
+- **Import:** `SafBookImporter` (streams picked file to temp while SHA-256 hashing —
+  no whole-book in memory) sniffs content: EPUB via `EpubParser` (container→OPF
+  spine→XHTML text→`SentenceSplitter`, independent of container/OPF fallbacks),
+  CBZ via `CbzParser` natural page order into `filesDir/books/<bookId>/` +
+  `comic_panels`, TXT via shared sentence path. All insert through the WO-001
+  transactional path — re-import idempotent, progress preserved, spoiler barrier
+  unchanged (JVM-proven on imported EPUB text).
+- **Library:** every book with format/counts/per-book progress; seed auto-opens
+  on cold start as in WO-001; switching never detaches the Godot backdrop
+  (container hoisted to the Activity root in WO-003).
+- **Comic viewport:** LazyColumn, per-page bounds→`inSampleSize`→scale-to-width
+  decode on IO into a 24 MB LRU cache (full-res bitmaps never decoded);
+  tap page persists cursor. (Caught live: `aspectRatio` takes width/height —
+  inverted ratio squashed pages; fixed + pixel-verified h/w=1.506.)
+- **Device gate (B160V):** SAF-picked `gatebook.epub` (2 chapters render, entities
+  decoded) and 12-page `gatecomic.cbz` (pages 1→12 natural order on screen,
+  page-11 tap persists across relaunch); clean logcat. Evidence:
+  `docs/evidence/WO-003/`. JVM gate: **28/28** (20 prior + 8 WO-003).
+
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH
   is JDK 25 (unsupported) — build with e.g.

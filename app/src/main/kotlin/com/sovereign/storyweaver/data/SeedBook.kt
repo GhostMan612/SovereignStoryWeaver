@@ -43,6 +43,19 @@ object SeedBookParser {
     }
 }
 
+/** WO-003: seed fixture is just one ParsedBook producer now. */
+fun SeedBook.toParsedBook(): ParsedBook = ParsedBook(
+    title = title,
+    author = author,
+    format = format,
+    chapters = chapters.map { chapter ->
+        ParsedChapter(
+            title = chapter.title,
+            paragraphs = chapter.paragraphs
+        )
+    }
+)
+
 /** SHA-256 hex — the stable book_id for imported books (WO-001 §2 re-import idempotency). */
 fun sha256Hex(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes)

@@ -64,11 +64,12 @@ fun ReaderScreen(
     roomBridge: ComposeFallbackRoomBridge,
     onCursorChange: (CanonicalSentence) -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: (@Composable () -> Unit)? = null,
+    drawFallbackGradient: Boolean = true,
     roomStatusSuffix: String = "Compose fallback",
     companionLabel: String = "IDLE",
     onOpenSettings: () -> Unit = {},
-    onVoiceTurn: () -> Unit = {}
+    onVoiceTurn: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {}
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -101,12 +102,11 @@ fun ReaderScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Virtual room backdrop slot: Godot fragment when WO-002 room is mounted
-        // (touches must reach the in-room companion orb, so no toggle-clickable
-        // overlay in that mode), otherwise the Compose fallback gradient.
-        if (backdrop != null) {
-            backdrop()
-        } else {
+        // WO-003: the Godot fragment container now lives at the MainActivity root
+        // (stable across Reader/Comic/Library switches). This screen only draws
+        // its gradient when told to (Minimal Mode or no mounted room); in Godot
+        // mode touches must reach the in-room companion orb, so no overlay here.
+        if (drawFallbackGradient) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -183,7 +183,8 @@ fun ReaderScreen(
                     ragEngine = ragEngine,
                     cursorOrder = cursorOrder,
                     onVoiceTurn = onVoiceTurn,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenLibrary = onOpenLibrary
                 )
             }
         }
@@ -196,7 +197,8 @@ private fun SpoilerSafeSearchBar(
     ragEngine: SqliteFts5RagEngine,
     cursorOrder: Int,
     onVoiceTurn: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RagChunkHit>>(emptyList()) }
@@ -235,6 +237,7 @@ private fun SpoilerSafeSearchBar(
                     Text("◎", style = MaterialTheme.typography.titleLarge)
                 }
                 TextButton(onClick = onOpenSettings) { Text("Room") }
+                TextButton(onClick = onOpenLibrary) { Text("Library") }
             }
             if (searched) {
                 if (results.isEmpty()) {

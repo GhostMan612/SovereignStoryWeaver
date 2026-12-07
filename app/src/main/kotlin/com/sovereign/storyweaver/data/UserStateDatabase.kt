@@ -54,6 +54,22 @@ class UserStateDatabase(
         )
     }
 
+    /** WO-003 library: progress for every book (merged into LibraryBook rows by callers). */
+    fun allProgress(): List<ReadingProgress> =
+        sql.query(
+            """
+            SELECT book_id, current_global_order, current_sentence_id, playback_offset_ms
+            FROM reading_progress
+            """.trimIndent()
+        ).map { row ->
+            ReadingProgress(
+                bookId = row.stringAt("book_id"),
+                currentGlobalOrder = row.intAt("current_global_order"),
+                currentSentenceId = row.stringAt("current_sentence_id"),
+                playbackOffsetMs = row.longAt("playback_offset_ms")
+            )
+        }
+
     fun saveProgress(progress: ReadingProgress) {
         sql.execute(
             """
