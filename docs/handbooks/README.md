@@ -52,3 +52,44 @@ PRs are verified against that workflow only.
 
 ---
 
+## Adaptive Soundscapes, Generative SFX & Godot 4 Virtual Room Sync (10-Pack)
+
+- **File:** `docs/handbooks/adaptive_soundscapes_generative_sfx_godot4_room_complete_masterbook.pdf` — 405,511 bytes, 11 pages, SHA-256 `c531fab887eb7266…` (full: `c531fab887eb72666ef57497b279cdbbe47450fa0a288b32d5acd645bbf6ff84`)
+- **Source:** Google Drive folder `coding cheat sheets`, file id `1HSetJC7hdxHFuWfVz5MbeTxSJJPl3LRT` (downloaded 6 Dec 2026, byte count verified exact)
+- **Rank:** #2 in the StoryWeaver gap audit — the next work order's material (mixer, Godot bridge, asset manifest, thermal QA).
+
+### Pack map
+
+- Pack 1: 3-Bus Dynamic Mixer & Sidechain Ducking — interface only in code; no playback impl yet.
+- Pack 2: LLM Director Pass & Scene Timeline Schema — interface only in code.
+- Pack 3: Hybrid Soundbank + Generative SFX API Cache — future; no SFX fetching in code.
+- Pack 4: Seamless Loops, Equal-Power Crossfades & Transitions — future mixer work.
+- Pack 5: LUFS Loudness Normalization & Hearing Safety — targets already in the asset manifest.
+- Pack 6: Embedding Godot 4 inside Native Kotlin Android — shipped (WO-002).
+- Pack 7: Virtual Reading Room: Mood, Lighting & Weather Sync — bridge + presets shipped.
+- Pack 8: Interactive Room Companion & Voice Feedback State — RMS throttle shipped.
+- Pack 9: Asset Manifest Contract & Procedural Fallbacks — manifest shipped, assets pending.
+- Pack 10: Thermal, Battery & Audio-Visual QA Gates — thermal policy shipped.
+
+### Fit (verified against live main `cc125a8`)
+
+- Pack 1: three-bus shape is the contract — `AudioMixerEngine.setBusGains(voice, ambience, sfx)` — `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:22–29`. Interface only; see Corrections.
+- Pack 2: `DirectorEngine.directWindow` — `domain/Contracts.kt:18–20` (interface only); `DirectorCue` carries `ambienceTag`, `roomPreset`, `sfxCues` — `domain/Models.kt:51–57`.
+- Pack 6: Godot bridge via lazy plugin provider — `godot/GodotVirtualRoomBridge.kt:17–21`; Godot pinned `4.7.2.stable` — `app/build.gradle.kts:78`; room capped at 30 FPS, GL Compatibility — `godot_room/project.godot:13`.
+- Pack 7: `VirtualRoomBridge.applyRoomPreset` — `domain/Contracts.kt:47–54`; `RoomPreset` (`presetKey`, `lightHex`, `energy`, `weather`) — `domain/Models.kt:37–42`.
+- Pack 8: 20 Hz / 50 ms RMS throttle so the JNI signal never floods the render thread — `godot/VoiceRmsThrottle.kt:4–8`, wired in `godot/GodotVirtualRoomBridge.kt:21`.
+- Pack 9: ambience beds at −28/−30 LUFS with named procedural fallbacks (`procedural_pink_crackle`, `procedural_rain_bed`) — `manifests/assets_manifest.json:6–11`; every `sha256` is still `PENDING_PHASE1_ASSET` (no real `.ogg` files yet).
+- Pack 10: at thermal MODERATE or higher, cap Godot to 15 FPS and disable weather particles; otherwise 30 FPS — `godot/ThermalPolicy.kt:6–7`, caps at `:13–14`.
+- `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is declared in `app/src/main/AndroidManifest.xml`, but no service class exists in code.
+
+### Corrections
+
+- The book's invariant describes the production Oboe/C++ 3-bus mixer with envelope ducking. At `cc125a8` that mixer does not exist: code search for `Media3` hits only the blueprint doc (`Media3StubMixer` listed as a future impl); `app/build.gradle.kts:57–81` contains no Media3/ExoPlayer dependency; code search for `MediaSessionService` hits only docs, no code. Do not read Packs 1, 4, or 6 as describing shipped audio — the shipped part is the Kotlin interface plus the Godot room.
+- The live CI does not run unit tests or an APK build (`.github/workflows/ci.yml` is secret-scan grep + schema/manifest validation only), so any Pack 10 QA-gate wording that presumes CI enforcement does not apply yet.
+
+### Decisions for Glenn
+
+- **WO-004 numbering collision (open, from the audit):** the landed WO-003 doc says WO-004 wires the 3-bus mixer shell + `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Renumber one of them (e.g. GGUF to WO-005) or fold the mixer into the GGUF WO — before either lands. No other decision needed for placement.
+
+---
+
