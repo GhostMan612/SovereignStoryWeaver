@@ -185,7 +185,19 @@ class StoryPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // m-02: custom actions require the in-process token (attached by
+        // PlaybackCoordinator.send). Anything else — any app on the device —
+        // is rejected here. Intents that are NOT custom actions (the
+        // MediaSession surface, media buttons) pass through to super
+        // untouched, so playback controls keep working.
+        val action = intent?.action
+        if (action in CUSTOM_ACTIONS &&
+            !ServiceAuthToken.isValid(intent?.getStringExtra(EXTRA_AUTH_TOKEN))
+        ) {
+            Log.w(TAG, "Rejected unauthenticated custom action: $action")
+            return super.onStartCommand(intent, flags, startId)
+        }
+        when (action) {
             ACTION_LOAD_BOOK -> {
                 ensureForegroundStarted()
                 val id = intent.getStringExtra(EXTRA_BOOK_ID)
@@ -375,7 +387,9 @@ class StoryPlaybackService : MediaSessionService() {
             runCatching { databases.userStateRepository.save(progress) }
                 .onFailure { Log.e(TAG, "Progress save failed", it) }
         }
-        // Director look-ahead window (3–5 sentences) → room + ambience + sfx.
+        // Director window (m-10: current sentence ONLY — a 5-sentence
+        // look-ahead switched room lighting/ambience on keywords up to 5
+        // sentences before the user heard them, a mood spoiler).
         val windowEnd = minOf(item.index + DIRECTOR_WINDOW, sentences.size)
         val cue = director.directWindow(bookId.orEmpty(), sentences.subList(item.index, windowEnd))
         PlaybackCoordinator.publishRoomPreset(cue.roomPreset)
@@ -722,10 +736,22 @@ class StoryPlaybackService : MediaSessionService() {
         const val EXTRA_START_ORDER = "start_order"
         const val EXTRA_TEXT = "text"
         const val EXTRA_RESUME_AFTER = "resume_after"
+        /** m-02: per-process token carried by PlaybackCoordinator.send. */
+        const val EXTRA_AUTH_TOKEN = "auth_token"
+
+        /** m-02: every custom action the service dispatches in onStartCommand. */
+        private val CUSTOM_ACTIONS = setOf(
+            ACTION_LOAD_BOOK, ACTION_PLAY_PAUSE, ACTION_PAUSE, ACTION_NEXT,
+            ACTION_PREV, ACTION_REWIND_15, ACTION_SEEK_ORDER, ACTION_RESUME,
+            ACTION_QA_BEGIN, ACTION_QA_END, ACTION_SPEAK_TEXT
+        )
 
         private const val QA_DUCK_FACTOR = 0.126f // −18 dB
 
-        private const val DIRECTOR_WINDOW = 5
+        // m-10: director window is the current sentence only (was 5). The
+        // director still needs a non-empty window (directWindow requires it);
+        // a 1-sentence window satisfies that and cannot telegraph unheard text.
+        private const val DIRECTOR_WINDOW = 1
         private const val WORD_MS = 380L
         private const val MIN_SENTENCE_MS = 600L
         private const val REWIND_15_MS = 15_000L
