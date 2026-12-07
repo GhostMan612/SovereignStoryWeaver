@@ -2,6 +2,7 @@ package com.sovereign.storyweaver.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -65,6 +67,15 @@ private data class ParagraphBlock(
  * real repositories, tap-paragraph-to-set-cursor (persisted by caller),
  * tap-background to hide/show chrome, and a ComposeFallbackRoomBridge
  * backdrop slot until WO-002 mounts GodotFragment.
+ *
+ * Copy-D D1: tap zones (Mihon ViewerNavigation, Apache-2.0). When
+ * [tapZoneSettings] is enabled, taps on empty reader area resolve through
+ * [TapZoneMap]: MENU toggles chrome, FORWARD/BACKWARD call
+ * [onTapZoneForward]/[onTapZoneBackward] (the caller owns paragraph
+ * navigation; StoryWeaver has no page-turn in the text reader yet). DISABLED
+ * (the default) preserves the WO-001 behaviour. Taps landing on a paragraph
+ * still set the cursor - the paragraph clickable consumes those before the
+ * zone handler sees them.
  *
  * Copy-D D5: theme profiles (clean-room from FBReader ColorProfile /
  * ZLTextBaseStyle + Lectern L6 patterns). [themeProfile] supplies the 12
@@ -115,6 +126,14 @@ fun ReaderScreen(
     brightness: Int = 0,
     dimmingColorArgb: Long? = null,
     dimmingBlendMode: BlendMode? = null,
+    // Copy-D D1: tap zones (Mihon ViewerNavigation). Restored by the
+    // merge sweep (the D5 rebase dropped them); defaults keep them off.
+    // MainActivity does not pass these yet — wiring the caller is a
+    // follow-up once the coordinator sequences it.
+    tapZoneSettings: TapZoneSettings = TapZoneSettings.DISABLED,
+    isRightToLeft: Boolean = false,
+    onTapZoneForward: () -> Unit = {},
+    onTapZoneBackward: () -> Unit = {},
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -157,7 +176,28 @@ fun ReaderScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val zonesEnabled = tapZoneSettings.mode != TapNavigationMode.DISABLED
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (zonesEnabled) {
+                    Modifier.pointerInput(tapZoneSettings, isRightToLeft) {
+                        detectTapGestures { offset ->
+                            val x = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            val y = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                            when (TapZoneMap.actionAt(tapZoneSettings, isRightToLeft, x, y)) {
+                                TapAction.MENU -> showChrome = !showChrome
+                                TapAction.FORWARD -> onTapZoneForward()
+                                TapAction.BACKWARD -> onTapZoneBackward()
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         // WO-003: the Godot fragment container now lives at the MainActivity root
         // (stable across Reader/Comic/Library switches). This screen only draws
         // its gradient when told to (Minimal Mode or no mounted room); in Godot
