@@ -27,7 +27,15 @@ import java.util.Locale
  */
 class AndroidLocalTtsNarrationEngine(
     context: Context,
-    private val tempDir: File
+    private val tempDir: File,
+    /**
+     * Copy-B2: read-along hook. Invoked on utterance start with the
+     * sentence ID, so the service can advance the highlight through
+     * [ReadAlongSession] without any `onRangeStart` dependency. Null by
+     * default; the engine's audio behaviour is unchanged without it.
+     * The Compose rendering of the highlight is laptop/CI-only.
+     */
+    private val onSentenceStarted: ((String) -> Unit)? = null
 ) : NarrationEngine, Closeable {
 
     override val providerId: String = "android-local-tts"
@@ -78,7 +86,9 @@ class AndroidLocalTtsNarrationEngine(
         try {
             val completion = CompletableDeferred<Unit>()
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) {
+                    if (utteranceId == cue.sentenceId) onSentenceStarted?.invoke(cue.sentenceId)
+                }
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == cue.sentenceId) completion.complete(Unit)
                 }
