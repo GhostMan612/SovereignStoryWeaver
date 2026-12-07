@@ -107,8 +107,10 @@ class TxtBookImporter(private val bookContentDb: BookContentDatabase) {
  * WO-003 SAF entry point behind the Phase-0 [BookImporter] contract.
  * Streams the picked document to a temp file while SHA-256 hashing it
  * (the book_id), sniffs the format from content (never trusts the
- * extension), and dispatches to EPUB / CBZ / TXT importers. Temp file is
- * always deleted; failed parses insert nothing (DB writes are transactional).
+ * extension), and dispatches to EPUB / CBZ / CBR / TXT importers. A non-ZIP
+ * file that is not clean UTF-8 text (PDF/MOBI/...) is rejected with a
+ * user-visible error instead of importing as garbage TXT (B-01).
+ * Temp file is always deleted; failed parses insert nothing (DB writes are transactional).
  */
 class SafBookImporter(
     private val contentResolver: ContentResolver,
@@ -150,7 +152,14 @@ class SafBookImporter(
                     }
                 }
             }
-            return txtImporter.import(tempFile.readText(Charsets.UTF_8), title, bookId, sourceUri)
+            // Not a zip at all → plain-text book ONLY if the bytes decode as
+            // clean UTF-8 (B-01). A PDF/MOBI is not a ZIP either, and must
+            // throw here instead of importing as garbage TXT: the throw happens
+            // before any DB write, so the book_id is never poisoned and a
+            // re-import after converting to UTF-8 succeeds.
+            return txtImporter.import(
+                TextSniffer.requirePlainText(tempFile.readBytes()), title, bookId, sourceUri
+            )
         }
         zip.use {
             return when {

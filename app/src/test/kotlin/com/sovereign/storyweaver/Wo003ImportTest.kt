@@ -10,6 +10,7 @@ import com.sovereign.storyweaver.data.ParsedBook
 import com.sovereign.storyweaver.data.ParsedChapter
 import com.sovereign.storyweaver.data.SentenceSplitter
 import com.sovereign.storyweaver.data.SqliteFts5RagEngine
+import com.sovereign.storyweaver.data.TextSniffer
 import com.sovereign.storyweaver.data.TxtBookImporter
 import com.sovereign.storyweaver.data.UserStateDatabase
 import com.sovereign.storyweaver.domain.BookFormat
@@ -19,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -247,5 +249,44 @@ class Wo003ImportTest {
         val sentences = bookDb.sentences("txt-book-id")
         assertEquals(3, sentences.size)
         assertEquals("First para has two sentences.", sentences[0].text)
+    }
+
+    @Test
+    fun nonZipBinaryIsRejectedAndReimportAfterRejectionSucceeds() {
+        // Fake-PDF blob: %PDF- header + binary junk with NUL bytes (B-01).
+        val fakePdf = "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n".toByteArray(Charsets.UTF_8) +
+            ByteArray(64) { 0 } +
+            "binary junk stream".toByteArray(Charsets.UTF_8)
+        try {
+            TextSniffer.requirePlainText(fakePdf)
+            fail("Fake-PDF bytes must be rejected, not imported as TXT")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("Unsupported file"))
+        }
+        assertFalse(TextSniffer.isPlainText(fakePdf))
+        // Random binary bytes (no NUL, invalid UTF-8) are rejected too.
+        assertFalse(TextSniffer.isPlainText(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x41, 0x80.toByte())))
+
+        // The rejection inserted nothing, so the book_id is not poisoned:
+        // a later valid import under the SAME book id succeeds.
+        assertFalse(bookDb.bookExists("pdf-book-id"))
+        val importer = TxtBookImporter(bookDb)
+        importer.import(
+            text = "A real sentence here. And another one.",
+            title = "Plain Text",
+            bookId = "pdf-book-id",
+            sourceUri = "content://test.txt"
+        )
+        assertEquals(2, bookDb.sentences("pdf-book-id").size)
+    }
+
+    @Test
+    fun plainTextSnifferAcceptsCleanUtf8AndStripsBom() {
+        val text = "First sentence here. Second sentence here."
+        assertEquals(text, TextSniffer.requirePlainText(text.toByteArray(Charsets.UTF_8)))
+        assertTrue(TextSniffer.isPlainText(text.toByteArray(Charsets.UTF_8)))
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            text.toByteArray(Charsets.UTF_8)
+        assertEquals(text, TextSniffer.requirePlainText(bom))
     }
 }
