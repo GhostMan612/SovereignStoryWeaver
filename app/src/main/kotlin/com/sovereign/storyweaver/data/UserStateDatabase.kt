@@ -1,0 +1,59 @@
+package com.sovereign.storyweaver.data
+
+import com.sovereign.storyweaver.domain.ReadingProgress
+
+/**
+ * Mutable user store (user_state.db) per WO-001 §1. Keyed by SHA-256 book_id
+ * so re-importing a book never wipes progress (separate DB, allowBackup=false
+ * at the application level in AndroidManifest.xml).
+ *
+ * All functions are blocking; callers must dispatch on Dispatchers.IO.
+ */
+class UserStateDatabase(
+    private val sql: SqlExecutor,
+    private val schemaStatements: List<String>
+) {
+    fun ensureSchema() {
+        schemaStatements.forEach { sql.execute(it) }
+    }
+
+    fun readingProgress(bookId: String): ReadingProgress? {
+        val rows = sql.query(
+            """
+            SELECT current_global_order, current_sentence_id, playback_offset_ms
+            FROM reading_progress WHERE book_id = ?
+            """.trimIndent(),
+            listOf(bookId)
+        )
+        if (rows.isEmpty()) return null
+        val row = rows.first()
+        return ReadingProgress(
+            bookId = bookId,
+            currentGlobalOrder = row.intAt("current_global_order"),
+            currentSentenceId = row.stringAt("current_sentence_id"),
+            playbackOffsetMs = row.longAt("playback_offset_ms")
+        )
+    }
+
+    fun saveProgress(progress: ReadingProgress) {
+        sql.execute(
+            """
+            INSERT INTO reading_progress
+                (book_id, current_global_order, current_sentence_id, playback_offset_ms, updated_at_epoch_ms)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(book_id) DO UPDATE SET
+                current_global_order = excluded.current_global_order,
+                current_sentence_id = excluded.current_sentence_id,
+                playback_offset_ms = excluded.playback_offset_ms,
+                updated_at_epoch_ms = excluded.updated_at_epoch_ms
+            """.trimIndent(),
+            listOf(
+                progress.bookId,
+                progress.currentGlobalOrder,
+                progress.currentSentenceId,
+                progress.playbackOffsetMs,
+                System.currentTimeMillis()
+            )
+        )
+    }
+}

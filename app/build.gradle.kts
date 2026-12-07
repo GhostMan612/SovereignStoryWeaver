@@ -54,8 +54,18 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("androidx.sqlite:sqlite-bundled:2.5.0-alpha11")
+    // Bundled SQLite (FTS5 + STRICT guaranteed). Framework SQLite cannot be
+    // trusted for FTS5: gate device B160V throws "no such module: fts5" from
+    // android.database.sqlite (verified on-device 2026-12-06, WO-001 gate).
+    // Bundled lib is 16 KB-page aligned (verified in APK).
+    // Pin bumped alpha11 -> 2.5.0 release: alpha11 statement API differs
+    // (Closeable vs AutoCloseable); 2.5.0 signatures verified against AAR.
+    implementation("androidx.sqlite:sqlite-bundled:2.5.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // Real SQLite (incl. FTS5) on the JVM so WO-001 gate tests execute the
+    // same schema SQL + spoiler-barrier query as on device.
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    testImplementation("org.json:json:20240303")
 }

@@ -1,0 +1,115 @@
+{
+  "title": "The Lantern Archive",
+  "author": "Seed Fixture",
+  "format": "TXT",
+  "chapters": [
+    {
+      "chapter_idx": 0,
+      "title": "The Archive at Nightfall",
+      "paragraphs": [
+        [
+          "Elena Voss arrived at the lighthouse archive with one suitcase and a catalogue of storms.",
+          "The brass key to the reading room was cold in her palm, worn smooth by forty years of keepers.",
+          "Gulls settled on the gallery rail as the lamp began its slow rotation above the bay.",
+          "She hung her coat by the door and lit the desk lamp before touching a single book."
+        ],
+        [
+          "Bram Hale had kept the archive since the harbour fire, shelving every logbook by hand.",
+          "His ledgers recorded shipwrecks, weddings, and the winter the bay froze solid.",
+          "Elena found his last entry underlined twice in red pencil on the final page.",
+          "It read simply: the west vault stays locked until the spring tide."
+        ],
+        [
+          "Dust hung in the lamp light like silt in calm water over the old chart table.",
+          "Maps of unmarked shoals covered the walls where the charts of safe channels should have been.",
+          "A kettle ticked on the cast-iron stove while rain worried at the shutters.",
+          "Elena copied the tide tables into her notebook, starting with the first full moon."
+        ],
+        [
+          "Her brother Tomas had written from the mainland station with news of their mother's garden.",
+          "He promised to visit when the mail boat ran again after the equinox storms.",
+          "She folded his letter into the catalogue and marked the page with cedar bark.",
+          "Outside, the foghorn counted the minutes until the light came round again."
+        ],
+        [
+          "That first night she slept in the keeper's cot beneath the lending shelves.",
+          "Every book on the third shelf faced backward, their spines turned to the wall.",
+          "Bram called it the mourning shelf and refused to explain it any further.",
+          "Elena lay awake listening to the lamp room creak and turn above her."
+        ]
+      ]
+    },
+    {
+      "chapter_idx": 1,
+      "title": "Storm Letters",
+      "paragraphs": [
+        [
+          "The week of storms began with a hard knock at the archive door after midnight.",
+          "A carrier stood dripping on the step with a bundle of Tomas letters tied in twine.",
+          "Elena paid him in soup and shelter because the causeway was already underwater.",
+          "He slept by the stove while the wind stacked the sea against the rocks."
+        ],
+        [
+          "Tomas wrote that their mother had finally sold the orchard and moved to the harbour town.",
+          "He asked whether the archive still paid its keeper in tea and lamp oil.",
+          "He also asked, twice, whether any keeper had ever died in the lighthouse.",
+          "Elena underlined that question and did not answer it for three days."
+        ],
+        [
+          "On the fourth night Bram arrived soaked, carrying a ledger wrapped in oilcloth.",
+          "He set it on the chart table with the care usually reserved for loaded firearms.",
+          "Inside were the names of every keeper since the tower was built in gold leaf.",
+          "The final page was blank except for one fresh line in Bram's hand."
+        ],
+        [
+          "It said that Elena had been cataloguing the wrong shelf since her arrival.",
+          "The mourning shelf held logbooks whose final entries had been rewritten after each wreck.",
+          "Someone had been altering the records before the guild inspectors ever arrived.",
+          "Bram locked the ledger in the west vault and pocketed the key without a word."
+        ],
+        [
+          "The storm tore a shutter from its hinges and sent rain across the reading room floor.",
+          "Elena saved the chart table by standing in the doorway with her notebook held high.",
+          "When dawn came, the bay was full of splintered boats and floating cedar.",
+          "She wrote the damage into the ledger herself, in her clearest hand."
+        ]
+      ]
+    },
+    {
+      "chapter_idx": 2,
+      "title": "The Keeper's Sister",
+      "paragraphs": [
+        [
+          "In the morning the west vault stood open, though Bram carried its key against his heart.",
+          "Inside, behind shelves of chart rolls, a narrow stair descended to a dry stone room.",
+          "A woman with Bram's grey eyes was waiting there, mending a keeper's coat by lamplight.",
+          "She introduced herself as Clementine Hale, the sister Bram had mourned for thirty years."
+        ],
+        [
+          "The wreck that took her ship had been staged with the guild's blessing and gold.",
+          "Clementine had spent those thirty years copying the true logbooks the guild wanted burned.",
+          "In her hands rested a small mirror of dark emberglass that showed written pages reversed.",
+          "Through emberglass, altered entries revealed their original ink like fish rising in dark water."
+        ],
+        [
+          "She had been the quiet hand behind every mourning-shelf volume in the archive.",
+          "Each rewritten logbook concealed a name the guild expected history to forget.",
+          "Bram had guarded her secret with silence, ledgers, and one locked vault.",
+          "Elena understood at last why the final ledger page waited blank for a keeper."
+        ],
+        [
+          "Clementine set the emberglass mirror on the chart table between the false and true records.",
+          "Together they read the eve of the harbour fire in its proper, unedited light.",
+          "The names it returned belonged to the families the guild had struck from the roll.",
+          "Elena copied every one into the fresh ledger while Bram stood watch at the door."
+        ],
+        [
+          "By spring tide she had signed her name beneath her brother's in the keeper's book.",
+          "Bram hung his coat by the door for the first time in forty years of keeping.",
+          "The lamp turned over a bay where no wreck would ever be rewritten again.",
+          "And the archive, at last, remembered everyone."
+        ]
+      ]
+    }
+  ]
+}

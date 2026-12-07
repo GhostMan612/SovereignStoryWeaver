@@ -65,6 +65,13 @@ data class RagChunkHit(
     val score: Double
 )
 
+data class ChapterRange(
+    val chapterIdx: Int,
+    val title: String,
+    val startOrder: Int,
+    val endOrder: Int
+)
+
 data class ReadingProgress(
     val bookId: String,
     val currentGlobalOrder: Int,

@@ -1,0 +1,228 @@
+package com.sovereign.storyweaver.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.sovereign.storyweaver.data.SqliteFts5RagEngine
+import com.sovereign.storyweaver.domain.CanonicalSentence
+import com.sovereign.storyweaver.domain.ChapterRange
+import com.sovereign.storyweaver.domain.RagChunkHit
+import com.sovereign.storyweaver.godot.ComposeFallbackRoomBridge
+import kotlinx.coroutines.launch
+
+private data class ParagraphBlock(
+    val chapterIdx: Int,
+    val paragraphIdx: Int,
+    val sentences: List<CanonicalSentence>
+)
+
+/**
+ * WO-001 §1.4 minimal distraction-free reader: virtualized LazyColumn bound to
+ * real repositories, tap-paragraph-to-set-cursor (persisted by caller),
+ * tap-background to hide/show chrome, and a ComposeFallbackRoomBridge
+ * backdrop slot until WO-002 mounts GodotFragment.
+ */
+@Composable
+fun ReaderScreen(
+    title: String,
+    chapters: List<ChapterRange>,
+    sentences: List<CanonicalSentence>,
+    cursorOrder: Int,
+    bookId: String,
+    ragEngine: SqliteFts5RagEngine,
+    roomBridge: ComposeFallbackRoomBridge,
+    onCursorChange: (CanonicalSentence) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showChrome by remember { mutableStateOf(true) }
+    val preset by roomBridge.activePreset.collectAsState()
+    val backdropBrush = remember(preset.lightHex) {
+        val warm = runCatching { Color(android.graphics.Color.parseColor(preset.lightHex)) }
+            .getOrDefault(Color(0xFFFFCF87))
+        Brush.verticalGradient(listOf(warm.copy(alpha = 0.35f), Color(0xFF1B1712)))
+    }
+
+    val chapterTitles = remember(chapters) { chapters.associate { it.chapterIdx to it.title } }
+    val blocks = remember(sentences) {
+        sentences.groupBy { it.chapterIdx to it.paragraphIdx }
+            .entries
+            .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+            .map { (key, blockSentences) -> ParagraphBlock(key.first, key.second, blockSentences.sortedBy { it.globalOrder }) }
+    }
+    val cursorBlockKey = remember(blocks, cursorOrder) {
+        blocks.firstOrNull { block -> block.sentences.any { it.globalOrder == cursorOrder } }
+            ?.let { it.chapterIdx to it.paragraphIdx }
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(blocks, cursorBlockKey) {
+        if (blocks.isNotEmpty()) {
+            val blockIndex = blocks.indexOfFirst { (it.chapterIdx to it.paragraphIdx) == cursorBlockKey }
+            // Item layout below is flat paragraphs only (chapter headers are
+            // rendered inside the first paragraph block of each chapter).
+            if (blockIndex >= 0) listState.scrollToItem(blockIndex)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Virtual room backdrop slot (Compose fallback until WO-002 Godot).
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(backdropBrush)
+                .clickable { showChrome = !showChrome }
+        )
+
+        Column(Modifier.fillMaxSize()) {
+            if (showChrome) {
+                Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Cursor: sentence $cursorOrder · " +
+                                "Chapter ${(sentences.firstOrNull { it.globalOrder == cursorOrder }?.chapterIdx ?: 0) + 1} · " +
+                                "Room: ${preset.presetKey} (Compose fallback)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                items(blocks, key = { "b-${it.chapterIdx}-${it.paragraphIdx}" }) { block ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (block.paragraphIdx == 0) {
+                            Text(
+                                chapterTitles[block.chapterIdx] ?: "Chapter ${block.chapterIdx + 1}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(top = 12.dp)
+                            )
+                        }
+                        val isCursorBlock = (block.chapterIdx to block.paragraphIdx) == cursorBlockKey
+                        Surface(
+                            color = if (isCursorBlock) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { block.sentences.firstOrNull()?.let(onCursorChange) }
+                        ) {
+                            Text(
+                                text = block.sentences.joinToString(" ") { it.text },
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showChrome) {
+                SpoilerSafeSearchBar(
+                    bookId = bookId,
+                    ragEngine = ragEngine,
+                    cursorOrder = cursorOrder
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpoilerSafeSearchBar(
+    bookId: String,
+    ragEngine: SqliteFts5RagEngine,
+    cursorOrder: Int
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<RagChunkHit>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Ask about text read so far (spoiler-safe)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = {
+                    scope.launch {
+                        results = ragEngine.searchUpToCursor(bookId, query, cursorOrder)
+                        searched = true
+                    }
+                }) { Text("Ask") }
+            }
+            if (searched) {
+                if (results.isEmpty()) {
+                    Text("No matches at or before your cursor.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Column(
+                        Modifier
+                            .heightIn(max = 140.dp)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        results.forEach { hit ->
+                            Text(
+                                "Ch ${hit.chapterIdx + 1} · orders ${hit.startOrder}–${hit.endOrder}: ${hit.text.take(160)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
