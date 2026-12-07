@@ -22,6 +22,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -69,6 +70,12 @@ fun RoomSettingsSheet(
     storageState: StorageOnboardingState = StorageOnboardingState(),
     onPickLibraryFolder: () -> Unit = {},
     onPickGgufFolder: () -> Unit = {},
+    themeProfileKey: String = "day",
+    typography: TypographySettings = TypographySettings(),
+    footerSettings: FooterSettings = FooterSettings(),
+    onThemeProfileSelected: (ReadingThemeProfile) -> Unit = {},
+    onTypographyChange: (TypographySettings) -> Unit = {},
+    onFooterSettingsChange: (FooterSettings) -> Unit = {},
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -137,6 +144,139 @@ fun RoomSettingsSheet(
                     }
                 }
             }
+            HorizontalDivider()
+
+            Text("Reading theme", style = MaterialTheme.typography.titleSmall)
+            ReadingThemeProfiles.ALL.forEach { profile ->
+                val selected = profile.key == themeProfileKey
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onThemeProfileSelected(profile) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RadioButton(selected = selected, onClick = { onThemeProfileSelected(profile) })
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .background(
+                                color = Color(profile.colors.background),
+                                shape = CircleShape
+                            )
+                    )
+                    Text(profile.displayName, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+
+            Text("Typography", style = MaterialTheme.typography.titleSmall)
+            StepperRow(
+                label = "Line spacing",
+                valueText = "${typography.coercedLineSpacingPercent}%",
+                onDecrease = {
+                    onTypographyChange(
+                        typography.copy(lineSpacingPercent = typography.lineSpacingPercent - 10)
+                    )
+                },
+                onIncrease = {
+                    onTypographyChange(
+                        typography.copy(lineSpacingPercent = typography.lineSpacingPercent + 10)
+                    )
+                },
+            )
+            StepperRow(
+                label = "Font size",
+                valueText = "${typography.coercedFontSizeSp.toInt()} sp",
+                onDecrease = {
+                    onTypographyChange(
+                        typography.copy(fontSizeSp = typography.fontSizeSp - 1f)
+                    )
+                },
+                onIncrease = {
+                    onTypographyChange(
+                        typography.copy(fontSizeSp = typography.fontSizeSp + 1f)
+                    )
+                },
+            )
+            SettingToggleRow(
+                label = "Hyphenation",
+                checked = typography.hyphenation,
+                onCheckedChange = { onTypographyChange(typography.copy(hyphenation = it)) },
+            )
+            Text("Publisher styling (CSS)", style = MaterialTheme.typography.titleSmall)
+            SettingToggleRow(
+                label = "Obey publisher font",
+                checked = typography.cssObedience.obeyFont,
+                onCheckedChange = {
+                    onTypographyChange(
+                        typography.copy(cssObedience = typography.cssObedience.copy(obeyFont = it))
+                    )
+                },
+            )
+            SettingToggleRow(
+                label = "Obey publisher font size",
+                checked = typography.cssObedience.obeyFontSize,
+                onCheckedChange = {
+                    onTypographyChange(
+                        typography.copy(cssObedience = typography.cssObedience.copy(obeyFontSize = it))
+                    )
+                },
+            )
+            SettingToggleRow(
+                label = "Obey publisher line height",
+                checked = typography.cssObedience.obeyLineHeight,
+                onCheckedChange = {
+                    onTypographyChange(
+                        typography.copy(cssObedience = typography.cssObedience.copy(obeyLineHeight = it))
+                    )
+                },
+            )
+            SettingToggleRow(
+                label = "Obey publisher margins",
+                checked = typography.cssObedience.obeyMargins,
+                onCheckedChange = {
+                    onTypographyChange(
+                        typography.copy(cssObedience = typography.cssObedience.copy(obeyMargins = it))
+                    )
+                },
+            )
+
+            Text("Footer", style = MaterialTheme.typography.titleSmall)
+            FooterProgressMode.entries.forEach { mode ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onFooterSettingsChange(footerSettings.copy(progressMode = mode)) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RadioButton(
+                        selected = footerSettings.progressMode == mode,
+                        onClick = { onFooterSettingsChange(footerSettings.copy(progressMode = mode)) }
+                    )
+                    Text(
+                        when (mode) {
+                            FooterProgressMode.PAGES -> "Pages"
+                            FooterProgressMode.PERCENT -> "Percent"
+                            FooterProgressMode.BOTH -> "Pages + percent"
+                        },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+            SettingToggleRow(
+                label = "Show clock in footer",
+                checked = footerSettings.showClock,
+                onCheckedChange = { onFooterSettingsChange(footerSettings.copy(showClock = it)) },
+            )
+            SettingToggleRow(
+                label = "Show battery in footer",
+                checked = footerSettings.showBattery,
+                onCheckedChange = { onFooterSettingsChange(footerSettings.copy(showBattery = it)) },
+            )
+
             HorizontalDivider()
 
             Text("Account / Trial", style = MaterialTheme.typography.titleSmall)
@@ -224,6 +364,37 @@ fun RoomSettingsSheet(
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun StepperRow(
+    label: String,
+    valueText: String,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onDecrease) { Text("−") }
+        Text(valueText, style = MaterialTheme.typography.bodyLarge)
+        TextButton(onClick = onIncrease) { Text("+") }
     }
 }
 
