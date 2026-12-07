@@ -96,6 +96,30 @@ class SchemaInitTest {
             RepoPaths.assetFile("schema/user_state_v1.sql").readText()
         )
     }
+
+    @Test
+    fun updateTriggerKeepsFtsInSync() {
+        // m-06: an UPDATE of book_chunks.text must re-index chunks_fts, or
+        // the spoiler gate would search stale text.
+        TestDb.schemaStatements("book_content_v1.sql").forEach { bookExec.execute(it) }
+        bookExec.execute(
+            "INSERT INTO books (book_id, title, author, format, total_sentences, source_uri, imported_at_epoch_ms) " +
+                "VALUES ('b1', 't', 'a', 'TXT', 2, 'u', 0)"
+        )
+        bookExec.execute(
+            "INSERT INTO book_chunks (chunk_id, book_id, chapter_idx, start_order, end_order, text) " +
+                "VALUES ('c1', 'b1', 0, 0, 1, 'oldtoken text')"
+        )
+        bookExec.execute("UPDATE book_chunks SET text = 'newtoken text' WHERE chunk_id = 'c1'")
+        val newHits = bookExec.query(
+            "SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH 'newtoken'"
+        ).single()["n"].let { (it as Number).toInt() }
+        assertEquals(1, newHits)
+        val oldHits = bookExec.query(
+            "SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH 'oldtoken'"
+        ).single()["n"].let { (it as Number).toInt() }
+        assertEquals(0, oldHits)
+    }
 }
 
 /** Splitter must keep BEGIN...END trigger bodies as single statements. */
@@ -104,9 +128,11 @@ class SqlScriptSplitterTest {
     fun triggerBodiesStayIntact() {
         val statements = TestDb.schemaStatements("book_content_v1.sql")
         val triggers = statements.filter { it.contains("CREATE TRIGGER") }
-        assertEquals(2, triggers.size)
+        // m-06: INSERT + DELETE + AFTER UPDATE (was 2).
+        assertEquals(3, triggers.size)
         assertTrue(triggers.any { it.contains("VALUES('delete'") && it.contains("END;") })
         assertTrue(triggers.any { it.contains("INSERT INTO chunks_fts(rowid, text, speaker_tags)") })
+        assertTrue(triggers.any { it.contains("trg_book_chunks_au AFTER UPDATE") })
         assertTrue("expected many statements, got ${statements.size}", statements.size >= 12)
         assertTrue(statements.none { it.trimStart().startsWith("--") })
     }
