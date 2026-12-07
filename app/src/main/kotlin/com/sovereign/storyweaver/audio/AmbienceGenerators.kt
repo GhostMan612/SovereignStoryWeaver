@@ -111,6 +111,10 @@ object AmbienceGenerators {
         "rain_on_window_night" -> RainBedGenerator()
         "starship_bridge_hum" -> StarshipHumGenerator()
         "quiet_library_roomtone" -> QuietRoomtoneGenerator()
+        // Copy-B3 (Lectern listen-mode bed): new procedural tracks.
+        "forest_wind" -> ForestWindGenerator()
+        "brown_noise" -> BrownNoiseGenerator()
+        "silence" -> SilentBedGenerator()
         else -> HearthCrackleGenerator() // cozy_hearth_fireplace + unknown → hearth
     }
 }
