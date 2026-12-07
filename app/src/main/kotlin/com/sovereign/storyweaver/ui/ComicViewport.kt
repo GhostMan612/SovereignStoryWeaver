@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.dp
 import com.sovereign.storyweaver.data.BubbleAdvance
 import com.sovereign.storyweaver.data.BubbleRect
 import com.sovereign.storyweaver.data.BubbleZoomSession
+import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.StripPlan
+import com.sovereign.storyweaver.data.ViewerKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -104,6 +106,13 @@ private val stripDecodes = Semaphore(StripPlan.STRIP_DECODE_PERMITS)
  * next page via [onBubbleSequenceEnd] (default: [onPageTap] on the next
  * page). The zoom gesture attaches only to pages that have bubbles; pages
  * without bubbles keep the WO-003/D1 tap behaviour exactly.
+ *
+ * Copy-A A4: per-book reading mode (Mihon viewerFlags). [readingMode]
+ * selects the viewer kind - RTL paging reverses display order, WEBTOON
+ * variants are one continuous strip, and the gap is 0dp seamless /
+ * 15dp gapped / 12dp elsewhere. Pages keep their ORIGINAL indices in
+ * every callback ([onPageTap], [onBubbleSequenceEnd]); only display order
+ * is reversed.
  */
 @Composable
 fun ComicViewport(
@@ -122,10 +131,30 @@ fun ComicViewport(
     onBubbleSequenceEnd: (Int) -> Unit = { pageIdx ->
         onPageTap((pageIdx + 1).coerceAtMost(pages.lastIndex))
     },
+    // copy-A A4: per-book reading mode (Mihon viewerFlags), persisted by
+    // the caller through ReaderSettingsStore.
+    readingMode: ReadingMode = ReadingMode.DEFAULT,
+    onReadingModeChange: (ReadingMode) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
     val zonesEnabled = tapZoneSettings.mode != TapNavigationMode.DISABLED
+    // copy-A A4: resolve the per-book reading mode to a viewer kind
+    // (Mihon viewerFlags -> toViewer). RTL reverses DISPLAY order only -
+    // callbacks still carry original page indices.
+    val viewerKind = ReadingMode.toViewerKind(readingMode.flagValue)
+    val isRtl = viewerKind == ViewerKind.PAGER_RTL
+    val orderedPages = remember(pages, isRtl) {
+        if (isRtl) pages.reversed() else pages
+    }
+    val displayCursor = remember(orderedPages, cursorPage, isRtl) {
+        if (isRtl) pages.lastIndex - cursorPage else cursorPage
+    }
+    val pageSpacing = when (viewerKind) {
+        ViewerKind.WEBTOON_SEAMLESS -> 0.dp
+        ViewerKind.WEBTOON_GAPPED -> 15.dp
+        else -> 12.dp
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -136,22 +165,31 @@ fun ComicViewport(
     ) {
         if (showChrome || !zonesEnabled) {
             Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Column {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (pages.isEmpty()) "No pages"
-                            else "Page ${cursorPage.coerceIn(0, pages.lastIndex) + 1} of ${pages.size}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (pages.isEmpty()) "No pages"
+                                else "Page ${cursorPage.coerceIn(0, pages.lastIndex) + 1} of ${pages.size}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        TextButton(onClick = onOpenLibrary) { Text("Library") }
                     }
-                    TextButton(onClick = onOpenLibrary) { Text("Library") }
+                    // copy-A A4: per-book reading mode picker.
+                    ReadingModeSelector(
+                        readingMode = readingMode,
+                        onReadingModeChange = onReadingModeChange
+                    )
                 }
             }
         }
@@ -199,12 +237,12 @@ fun ComicViewport(
                     )
             ) {
                 val isLandscape = maxWidth > maxHeight
-                val groups = remember(pages.size, dualPageSettings, isLandscape) {
-                    ComicFit.pageGroups(pages.size, dualPageSettings, isLandscape, false)
+                val groups = remember(orderedPages.size, dualPageSettings, isLandscape) {
+                    ComicFit.pageGroups(orderedPages.size, dualPageSettings, isLandscape, false)
                 }
                 val contentScale = contentScaleFor(scaleType)
-                val groupIndex = remember(groups, cursorPage) {
-                    groups.indexOfFirst { cursorPage in it }.coerceAtLeast(0)
+                val groupIndex = remember(groups, displayCursor) {
+                    groups.indexOfFirst { displayCursor in it }.coerceAtLeast(0)
                 }
                 LaunchedEffect(groups) {
                     if (groups.isNotEmpty()) {
@@ -216,20 +254,22 @@ fun ComicViewport(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(pageSpacing)
                 ) {
                     items(groups, key = { it.joinToString(",") }) { group ->
                         if (group.size == 1) {
-                            val pageBubbles = bubblesByPage[group[0]] ?: emptyList()
+                            // Display index -> original index (RTL reverses display only).
+                            val origIndex = if (isRtl) pages.lastIndex - group[0] else group[0]
+                            val pageBubbles = bubblesByPage[origIndex] ?: emptyList()
                             ComicPageStrips(
-                                file = pages[group[0]],
-                                highlighted = group[0] == cursorPage,
+                                file = orderedPages[group[0]],
+                                highlighted = group[0] == displayCursor,
                                 contentScale = contentScale,
                                 bubbles = pageBubbles,
-                                onPageTap = { if (!zonesEnabled) onPageTap(group[0]) },
-                                onBubbleSequenceEnd = { onBubbleSequenceEnd(group[0]) },
+                                onPageTap = { if (!zonesEnabled) onPageTap(origIndex) },
+                                onBubbleSequenceEnd = { onBubbleSequenceEnd(origIndex) },
                                 modifier = if (zonesEnabled || pageBubbles.isNotEmpty()) Modifier
-                                else Modifier.clickable { onPageTap(group[0]) }
+                                else Modifier.clickable { onPageTap(origIndex) }
                             )
                         } else {
                             Row(
@@ -237,19 +277,21 @@ fun ComicViewport(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 group.forEach { index ->
-                                    val pageBubbles = bubblesByPage[index] ?: emptyList()
+                                    // Display index -> original index (RTL reverses display only).
+                                    val origIndex = if (isRtl) pages.lastIndex - index else index
+                                    val pageBubbles = bubblesByPage[origIndex] ?: emptyList()
                                     ComicPageStrips(
-                                        file = pages[index],
-                                        highlighted = index == cursorPage,
+                                        file = orderedPages[index],
+                                        highlighted = index == displayCursor,
                                         contentScale = contentScale,
                                         bubbles = pageBubbles,
-                                        onPageTap = { if (!zonesEnabled) onPageTap(index) },
-                                        onBubbleSequenceEnd = { onBubbleSequenceEnd(index) },
+                                        onPageTap = { if (!zonesEnabled) onPageTap(origIndex) },
+                                        onBubbleSequenceEnd = { onBubbleSequenceEnd(origIndex) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .then(
                                                 if (zonesEnabled || pageBubbles.isNotEmpty()) Modifier
-                                                else Modifier.clickable { onPageTap(index) }
+                                                else Modifier.clickable { onPageTap(origIndex) }
                                             )
                                     )
                                 }

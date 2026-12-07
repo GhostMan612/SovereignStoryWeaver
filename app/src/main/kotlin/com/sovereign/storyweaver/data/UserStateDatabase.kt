@@ -17,6 +17,9 @@ class UserStateDatabase(
         schemaStatements.forEach { sql.execute(it) }
     }
 
+    /** Per-book reader settings (copy-A A4): Mihon viewerFlags/chapterFlags in user_state.db. */
+    val readerSettingsStore: ReaderSettingsStore by lazy { SqlReaderSettingsStore(sql) }
+
     fun readingProgress(bookId: String): ReadingProgress? {
         val rows = sql.query(
             """

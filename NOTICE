@@ -96,3 +96,21 @@ library is BSD-2-Clause (see libarchive COPYING).
   app/src/test/kotlin/com/sovereign/storyweaver/ChapterRecognitionTest.kt
   (JUnit 5 + Kotest -> JUnit 4; Mihon's Chapter model -> local
   ChapterInput).
+- A4 reading modes + per-book flags: app/src/main/java/eu/kanade/
+  tachiyomi/ui/reader/setting/ReadingMode.kt (flag values, MASK,
+  fromPreference, toViewer factory), domain/src/main/java/tachiyomi/
+  domain/manga/model/Manga.kt (viewerFlags / chapterFlags fields +
+  CHAPTER_* masks and accessors), and app/src/main/java/eu/kanade/
+  tachiyomi/ui/reader/setting/ReaderOrientation.kt (orientation flag
+  values + MASK), adapted into data/ReadingMode.kt, data/ReaderFlags.kt,
+  and data/ReaderSettingsStore.kt. Mihon's Viewer objects (legacy
+  ViewPager pagers, WebtoonViewer, WebGpuViewer) were NOT copied — the
+  factory returns a StoryWeaver ViewerKind instead. The
+  CONTINUOUS_VERTICAL → WebtoonViewer(isContinuous=false) mapping was
+  verified against WebtoonViewer.kt + WebtoonPageHolder.kt (false only
+  adds a 15dp bottom margin per page) and is implemented as the gapped
+  strip, not inverted. Rebase note: hand-rebased onto main's D2/C1
+  strip viewport — the A4 wiring (ReadingModeSelector, viewer-kind
+  resolution, per-title flags) is applied to the current strip-decoded
+  ComicViewport/ReaderScreen/MainActivity, not the branch's pre-WO-004
+  whole-page versions.
