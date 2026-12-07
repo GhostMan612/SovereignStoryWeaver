@@ -168,3 +168,39 @@ PRs are verified against that workflow only.
 
 ---
 
+## Metered AI Proxy, Trial Guardrails & Audio FinOps (10-Pack)
+
+- **File:** `docs/handbooks/metered_ai_proxy_trial_guardrails_audio_finops_complete_masterbook.pdf` — 404,993 bytes, SHA-256 `46d063b73121f0dc…`, 11 pages (measured with `pdfinfo`)
+
+### Pack map
+
+- Pack 1: Zero-Key Android Client & Thin Proxy Architecture
+- Pack 2: 10-Day Free Trial & Entitlement State Machine
+- Pack 3: Google Play Billing & RTDN Webhook Integrity
+- Pack 4: Trial Abuse Prevention & Play Integrity Attestation
+- Pack 5: Audio FinOps — Cost-Per-Listening-Hour Math
+- Pack 6: Shared SFX Caching & Privacy-Safe Script Reuse
+- Pack 7: Real-Time Quota Metering & Soft/Hard Limit UX
+- Pack 8: Zero-Retention Privacy for User-Loaded Books
+- Pack 9: Multi-Provider Failover & Circuit Breakers
+- Pack 10: FinOps Telemetry, Spend Alerts & Launch Checklist
+
+### Fit
+
+- The proxy is a two-endpoint skeleton: `proxy/app/main.py` exposes only `GET /v1/health` and `POST /v1/narrate/preview-check` (FastAPI, Pydantic `NarrateRequest`, 600-char cap). No TTS call, no billing, no quotas, no auth. Packs 1–4 and 7 are the whole unbuilt premium path.
+- Zero-key invariant is already the design: the proxy docstring says "zero keys in Android APK", and `narrate_preview_check` never logs `req.text` (SHA-256 hash, first 12 hex, only). Pack 1 (zero-key proxy) and Pack 8 (zero-retention) codify what the skeleton already does.
+- Audit flag 4, verified live: `EntitlementProvider` is interface-only (`app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:56-60` — `tier` / `trialDaysRemaining` StateFlows, `refreshEntitlement()`), and `schema/user_state_v1.sql` has no trial table (tables are `reading_progress`, `user_bookmarks`, `user_notes`, `book_cast_overrides`, `audio_preferences`). The 10-day trial has nowhere to persist yet; Pack 2 is the design to build against.
+- No billing code exists anywhere: code search for `BillingClient` returns 0 hits, and `app/build.gradle.kts` has no billing dependency. Packs 3–4 (RTDN, Play Integrity) have no code to reconcile against yet.
+- Live CI does not run the premium path: `.github/workflows/ci.yml` runs only the secret-scan grep and schema/manifest validation — no unit-test job, no APK build.
+
+### Corrections
+
+- README line 29 overstates the CI gates: it says `ci.yml` covers "secret scan, schema, unit tests, APK". Verified live: `ci.yml` runs only the secret-scan grep and the schema/manifest validation. The 28 JVM tests exist; CI does not run them, and no APK is built. (Audit flag 2; relevant here because Pack 10's launch checklist assumes real gates.)
+
+### Decisions for Glenn
+
+- **Trial persistence:** where does the 10-day trial state live — a new table in `user_state.db` (Pack 2 state machine) or server-side only via the proxy? No code exists yet; the book's Pack 2 is the design input.
+- **Proxy hosting/ops:** who runs the FastAPI proxy in production (Pack 10 launch checklist)? The skeleton has no deploy target, no auth, and no quota enforcement.
+
+---
+
