@@ -57,15 +57,20 @@ class BookContentDatabase(
             val total = parsed.chapters.sumOf { chapter ->
                 chapter.paragraphs.sumOf { it.size }
             }
+            // m-04: persist the parsed language/direction instead of the old
+            // hardcoded 'LTR', 'en' (sanitized: only LTR/RTL, 2–3 letter tag).
+            val readingDirection =
+                if (parsed.readingDirection == "RTL") "RTL" else "LTR"
+            val languageTag = parsed.languageTag.takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
             // books row first: chapters/sentences/chunks hold FKs to it.
             sql.execute(
                 """
                 INSERT INTO books
                     (book_id, title, author, format, reading_direction, language_tag,
                      total_sentences, total_pages, source_uri, imported_at_epoch_ms)
-                VALUES (?, ?, ?, ?, 'LTR', 'en', ?, 0, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """.trimIndent(),
-                listOf(bookId, parsed.title, parsed.author, parsed.format, total, sourceUri, System.currentTimeMillis())
+                listOf(bookId, parsed.title, parsed.author, parsed.format, readingDirection, languageTag, total, sourceUri, System.currentTimeMillis())
             )
             var order = 0
             val chapterRows = mutableListOf<ChapterRange>()

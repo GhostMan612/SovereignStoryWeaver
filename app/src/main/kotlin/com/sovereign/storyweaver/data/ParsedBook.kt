@@ -14,7 +14,11 @@ data class ParsedBook(
     val title: String,
     val author: String,
     val format: String,
-    val chapters: List<ParsedChapter>
+    val chapters: List<ParsedChapter>,
+    /** m-04: OPF `dc:language` primary subtag (e.g. "ar", "en"); default "en". */
+    val languageTag: String = "en",
+    /** m-04: OPF spine `page-progression-direction` ("LTR" or "RTL"). */
+    val readingDirection: String = "LTR"
 )
 
 /**
