@@ -103,6 +103,13 @@ class BookContentDatabase(
                     listOf(bookId, range.chapterIdx, range.title, range.startOrder, range.endOrder)
                 )
             }
+            // Copy-C C2: build the X-Ray entity index at import, in the same
+            // transaction (structured metadata tables only; never touches
+            // chunks_fts). Uses the non-transactional build: opening a second
+            // transaction here would early-commit the import on executors
+            // whose nested transactions commit (JVM sqlite-jdbc).
+            // Comics have no sentences and skip this path.
+            EntityIndexStore(sql).buildForBookInTransaction(bookId)
             total
         }
     }

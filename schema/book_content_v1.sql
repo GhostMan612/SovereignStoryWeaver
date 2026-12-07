@@ -123,6 +123,36 @@ CREATE TABLE IF NOT EXISTS director_cues_cache (
     FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
 ) STRICT;
 
+-- Copy-C C2: X-Ray entity index (structured metadata tables, NOT FTS5).
+-- The mention index lives here, never as an unfiltered concordance in
+-- chunks_fts. Every query carries the position predicate
+-- (first_order or mention_order at or before the reader cursor).
+-- NOTE: SqlScriptSplitter strips only full-line comments, so this block
+-- uses no trailing inline comments and no quotes in comment text.
+CREATE TABLE IF NOT EXISTS xray_entities (
+    book_id TEXT NOT NULL,
+    entity_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    first_chapter INTEGER NOT NULL,
+    first_order INTEGER NOT NULL,
+    mention_count INTEGER NOT NULL DEFAULT 0,
+    aliases_json TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (book_id, entity_key),
+    FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS xray_mentions (
+    book_id TEXT NOT NULL,
+    entity_key TEXT NOT NULL,
+    chapter_idx INTEGER NOT NULL,
+    mention_order INTEGER NOT NULL,
+    excerpt TEXT NOT NULL,
+    PRIMARY KEY (book_id, entity_key, mention_order),
+    FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_xray_mentions_gate ON xray_mentions(book_id, entity_key, mention_order);
 -- Copy-C C1: detected speech bubbles per comic page (per-book sidecar).
 -- Panels reuse comic_panels. Bubbles are their own table so OCR text stays
 -- position-anchored (page_idx plus bubble_order) and is only ever surfaced

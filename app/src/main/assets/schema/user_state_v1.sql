@@ -47,3 +47,14 @@ CREATE TABLE IF NOT EXISTS audio_preferences (
     pref_key TEXT PRIMARY KEY,
     pref_value TEXT NOT NULL
 ) STRICT;
+-- Copy-C C2: per-book X-Ray spoiler preference (user state, not book content).
+-- hide_unread defaults to 1. Turning it off requires the explicit per-book
+-- confirm dialog, recorded as confirmed_opt_out equal to 1.
+-- NOTE: SqlScriptSplitter strips only full-line comments, so this block
+-- uses no trailing inline comments and no quotes in comment text.
+CREATE TABLE IF NOT EXISTS xray_preferences (
+    book_id TEXT PRIMARY KEY,
+    hide_unread INTEGER NOT NULL DEFAULT 1,
+    confirmed_opt_out INTEGER NOT NULL DEFAULT 0,
+    updated_at_epoch_ms INTEGER NOT NULL
+) STRICT;
