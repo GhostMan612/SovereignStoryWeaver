@@ -538,3 +538,39 @@ PRs are verified against that workflow only.
 
 ---
 
+## Python & API
+
+- **File:** `docs/handbooks/python_api_complete_masterbook.pdf` — 1,926,359 bytes, SHA-256 `550d88e3a114451b…`, 24 pages (measured with `pdfinfo`)
+- **Source:** Google Drive folder `coding cheat sheets` — 10-pack complete masterbook only. The v1.1 master (1,933,338 bytes) and the 4-pack combined handbook (908,395 bytes), both also on Drive, are NOT placed.
+
+### Pack map
+
+- Pack 1 — Routes, Pydantic v2 & Async (ASGI pipeline, verbs/statuses, BaseModel)
+- Pack 2 — Auth, Databases, Streaming & Jobs (JWT/API keys, SQLAlchemy 2.0, WAL)
+- Pack 3 — Testing, uv/ruff, MCP Tools & Pitfalls (TestClient overrides, FastMCP)
+- Pack 4 — SSE Streaming, Backpressure & Heartbeats (bounded queues, 15 s heartbeats)
+- Pack 5 — Advanced Asyncio & Offloading (TaskGroup, Semaphore, timeout, to_thread)
+- Pack 6 — Production API Security (strict JWT/RBAC, SSRF IP guard, path jail)
+- Pack 7 — Background Jobs, Idempotency & 202 Accepted (Idempotency-Key, 409 on replay)
+- Pack 8 — Resilient httpx & Ollama/LLM (lifespan pools, NDJSON streaming, jitter)
+- Pack 9 — Observability, Alembic & SHA (structlog correlation IDs, batch migrations)
+- Pack 10 — Architecture Gallery & Master Index (4 blueprints, master decoder)
+
+### Fit
+
+- The proxy is a two-endpoint skeleton: `proxy/app/main.py` (verified live) is FastAPI 0.1.0 with Pydantic v2 (`BaseModel`, `Field`), `async def` handlers, and exactly two routes — `GET /v1/health` and `POST /v1/narrate/preview-check`. Pack 1 maps 1:1 to this file.
+- Privacy invariant already in code: `main.py` never logs `req.text` — it logs only `char_count` and the first 12 hex chars of the SHA-256 of the text. `NarrateRequest` caps `text` at 600 chars (`max_length=600`) and `voice_profile_id` at 64.
+- Pack 3 fits the unbuilt proxy test story: no proxy tests exist in the repo (no `proxy/tests/`); TestClient overrides are the pattern to use when they are written.
+- Future only, nothing in code yet: no auth, no billing, no quotas, no background jobs, no database in the proxy (Packs 2, 6, 7); no Ollama/LLM call (Pack 8 — the WO-004 narration path will decide what the proxy actually calls).
+
+### Corrections
+
+- The proxy has NO streaming today: there is no SSE/generator endpoint in `main.py` — only `/v1/health` and `/v1/narrate/preview-check`, both plain JSON. Do not describe the skeleton as having streaming; Packs 4 and 8 cover streaming for when it is added (the narration WO's 2-sentence prefetch design).
+- No other corrections in this pass.
+
+### Decisions for Glenn
+
+- None for this placement — the proxy is a skeleton and this book is reference for its growth. The live call (which WO wires narration through the proxy, and whether streaming lands with it) belongs to the narration WO, not to this placement.
+
+---
+
