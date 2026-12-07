@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,13 @@ import com.sovereign.storyweaver.domain.LibraryBook
  * entry point (EPUB/CBZ/TXT via the system picker).
  */
 @Composable
+/**
+ * Copy-D D3: TriState library filters + badges (Mihon LibraryPreferences,
+ * Apache-2.0). [filters] cycles DISABLED -> IS -> NOT per filter; [badges]
+ * switches each badge independently. Defaults preserve the WO-003 library:
+ * no filter active, Mihon badge defaults (unread + local on).
+ */
+@Composable
 fun LibraryScreen(
     books: List<LibraryBook>,
     importing: Boolean,
@@ -36,8 +44,13 @@ fun LibraryScreen(
     onImportClick: () -> Unit,
     onBookClick: (LibraryBook) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    filters: LibraryFilterState = LibraryFilterState(),
+    badges: LibraryBadgeSettings = LibraryBadgeSettings(),
+    onFiltersChange: (LibraryFilterState) -> Unit = {},
 ) {
+    val rows = remember(books) { books.map { LibraryFilterRow(it) } }
+    val visibleRows = filters.applyTo(rows)
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -50,7 +63,8 @@ fun LibraryScreen(
                 Column {
                     Text("Library", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "${books.size} books",
+                        if (visibleRows.size == books.size) "${books.size} books"
+                        else "${visibleRows.size} of ${books.size} books",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -75,6 +89,20 @@ fun LibraryScreen(
                 )
             }
 
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                LibraryFilterKind.entries.forEach { kind ->
+                    val state = filters.stateOf(kind)
+                    TextButton(onClick = { onFiltersChange(filters.cycle(kind)) }) {
+                        Text("${kind.label} ${triStateSymbol(state)}")
+                    }
+                }
+            }
+
             HorizontalDivider()
 
             if (books.isEmpty()) {
@@ -83,12 +111,19 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(24.dp)
                 )
+            } else if (visibleRows.isEmpty()) {
+                Text(
+                    "No books match the active filters.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(24.dp)
+                )
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(books, key = { it.bookId }) { book ->
+                    items(visibleRows, key = { it.book.bookId }) { row ->
+                        val book = row.book
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -106,6 +141,14 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val rowBadges = badgesFor(row, badges)
+                            if (rowBadges.isNotEmpty()) {
+                                Text(
+                                    rowBadges.joinToString(" · ") { it.label },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         HorizontalDivider()
                     }
@@ -113,6 +156,13 @@ fun LibraryScreen(
             }
         }
     }
+}
+
+/** TriState chip symbol: off / only / except. */
+private fun triStateSymbol(state: TriState): String = when (state) {
+    TriState.DISABLED -> "–"
+    TriState.ENABLED_IS -> "✓"
+    TriState.ENABLED_NOT -> "✗"
 }
 
 private fun formatLabel(format: BookFormat): String = when (format) {
