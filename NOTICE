@@ -30,3 +30,13 @@ Mihon (https://github.com/mihonapp/mihon), Apache License, Version 2.0
   preserving prior taps). No Mihon source file carries a per-file
   license header; the repository-level Apache-2.0 license governs
   (verified 7 Dec 2026).
+
+- D2 fit modes + dual-page: ReaderPreferences.kt (ScaleType enum with
+  stored values 1-6 and fromValue default FIT_SCREEN; DualPageView enum;
+  dualPageSplit/Invert/RotateToFit preferences for the paged and webtoon
+  viewers), adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/ui/ComicFit.kt and wired
+  into ui/ComicViewport.kt (ContentScale mapping + spread rows; FIT_SCREEN
+  by default, spreads off by default). No Mihon source file carries a
+  per-file license header; the repository-level Apache-2.0 license governs
+  (verified 7 Dec 2026).

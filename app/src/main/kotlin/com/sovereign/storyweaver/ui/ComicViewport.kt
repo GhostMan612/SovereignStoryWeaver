@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,6 +83,13 @@ private val stripDecodes = Semaphore(StripPlan.STRIP_DECODE_PERMITS)
  * DISABLED (the default) preserves the WO-003 behaviour: tapping a page
  * persists it as the cursor. [isRightToLeft] mirrors LEFT/RIGHT for RTL
  * manga. detectTapGestures only fires for taps, so scrolling is unaffected.
+ *
+ * Copy-D D2: fit modes + dual-page (Mihon ScaleType / dual-page prefs,
+ * Apache-2.0). [scaleType] selects the layout fit; [dualPageSettings]
+ * pairs pages into spreads (ALWAYS, or WIDE in landscape). Known limit:
+ * the decode path stays width-targeted for the zero-OOM invariant, so
+ * FIT_HEIGHT and ORIGINAL_SIZE are honoured at layout level (ContentScale
+ * on each strip) rather than by re-decoding per mode.
  */
 @Composable
 fun ComicViewport(
@@ -95,15 +102,12 @@ fun ComicViewport(
     modifier: Modifier = Modifier,
     tapZoneSettings: TapZoneSettings = TapZoneSettings.DISABLED,
     isRightToLeft: Boolean = false,
+    scaleType: ComicScaleType = ComicScaleType.FIT_SCREEN,
+    dualPageSettings: DualPageSettings = DualPageSettings(),
 ) {
     val listState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
     val zonesEnabled = tapZoneSettings.mode != TapNavigationMode.DISABLED
-    LaunchedEffect(pages) {
-        if (pages.isNotEmpty()) {
-            listState.scrollToItem(cursorPage.coerceIn(0, pages.lastIndex))
-        }
-    }
     Column(
         modifier
             .fillMaxSize()
@@ -145,7 +149,9 @@ fun ComicViewport(
             // inside a BoxWithConstraints. With zones off this is a plain list
             // with the WO-003 per-page tap; with zones on, taps resolve via
             // TapZoneMap and the per-page clickable is dropped so a tap is
-            // handled exactly once.
+            // handled exactly once. Dual-page spreads also need the viewport
+            // shape (WIDE spreads only pair in landscape), so the grouping
+            // is computed here too; scroll position is a group index.
             BoxWithConstraints(
                 Modifier
                     .weight(1f)
@@ -174,6 +180,19 @@ fun ComicViewport(
                         }
                     )
             ) {
+                val isLandscape = maxWidth > maxHeight
+                val groups = remember(pages.size, dualPageSettings, isLandscape) {
+                    ComicFit.pageGroups(pages.size, dualPageSettings, isLandscape, false)
+                }
+                val contentScale = contentScaleFor(scaleType)
+                val groupIndex = remember(groups, cursorPage) {
+                    groups.indexOfFirst { cursorPage in it }.coerceAtLeast(0)
+                }
+                LaunchedEffect(groups) {
+                    if (groups.isNotEmpty()) {
+                        listState.scrollToItem(groupIndex)
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -181,13 +200,35 @@ fun ComicViewport(
                         .padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(pages, key = { _, file -> file.absolutePath }) { index, file ->
-                        ComicPageStrips(
-                            file = file,
-                            highlighted = index == cursorPage,
-                            modifier = if (zonesEnabled) Modifier
-                            else Modifier.clickable { onPageTap(index) }
-                        )
+                    items(groups, key = { it.joinToString(",") }) { group ->
+                        if (group.size == 1) {
+                            ComicPageStrips(
+                                file = pages[group[0]],
+                                highlighted = group[0] == cursorPage,
+                                contentScale = contentScale,
+                                modifier = if (zonesEnabled) Modifier
+                                else Modifier.clickable { onPageTap(group[0]) }
+                            )
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                group.forEach { index ->
+                                    ComicPageStrips(
+                                        file = pages[index],
+                                        highlighted = index == cursorPage,
+                                        contentScale = contentScale,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(
+                                                if (zonesEnabled) Modifier
+                                                else Modifier.clickable { onPageTap(index) }
+                                            )
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -195,11 +236,22 @@ fun ComicViewport(
     }
 }
 
+/** Compose ContentScale for a Mihon-derived fit mode. */
+private fun contentScaleFor(scaleType: ComicScaleType): ContentScale = when (scaleType) {
+    ComicScaleType.FIT_SCREEN -> ContentScale.Fit
+    ComicScaleType.STRETCH -> ContentScale.FillBounds
+    ComicScaleType.FIT_WIDTH -> ContentScale.FillWidth
+    ComicScaleType.FIT_HEIGHT -> ContentScale.FillHeight
+    ComicScaleType.ORIGINAL_SIZE -> ContentScale.None
+    ComicScaleType.SMART_FIT -> ContentScale.Fit
+}
+
 @Composable
 private fun ComicPageStrips(
     file: File,
     highlighted: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.FillWidth,
 ) {
     BoxWithConstraints(
         modifier
@@ -233,7 +285,12 @@ private fun ComicPageStrips(
         } else {
             Column(Modifier.fillMaxWidth()) {
                 currentPlan.strips.forEach { strip ->
-                    ComicStripImage(file = file, plan = currentPlan, strip = strip)
+                    ComicStripImage(
+                        file = file,
+                        plan = currentPlan,
+                        strip = strip,
+                        contentScale = contentScale,
+                    )
                 }
             }
         }
@@ -245,7 +302,8 @@ private fun ComicStripImage(
     file: File,
     plan: StripPlan.Plan,
     strip: StripPlan.Strip,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.FillWidth,
 ) {
     var aspect by remember(file, strip.index) {
         mutableStateOf(plan.stripWidth.toFloat() / strip.displayHeight.coerceAtLeast(1))
@@ -262,7 +320,7 @@ private fun ComicStripImage(
         Image(
             bitmap = current,
             contentDescription = "Comic page strip ${strip.index + 1} of ${plan.strips.size}",
-            contentScale = ContentScale.FillWidth,
+            contentScale = contentScale,
             modifier = modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
