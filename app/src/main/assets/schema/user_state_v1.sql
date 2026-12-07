@@ -12,6 +12,12 @@ CREATE TABLE IF NOT EXISTS reading_progress (
     updated_at_epoch_ms INTEGER NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS reader_settings (
+    book_id TEXT PRIMARY KEY,           -- SHA-256 hex of source file
+    viewer_flags INTEGER NOT NULL DEFAULT 0,   -- Mihon viewerFlags: reading mode (bits 0-2) + orientation (bits 3-5)
+    chapter_flags INTEGER NOT NULL DEFAULT 0   -- Mihon chapterFlags: sort/filter/display masks
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS user_bookmarks (
     bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id TEXT NOT NULL,

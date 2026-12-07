@@ -40,6 +40,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sovereign.storyweaver.audio.MixerGains
 import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.data.FileComicPageStore
+import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.SafBookImporter
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
 import com.sovereign.storyweaver.network.InstallUid
@@ -175,6 +176,8 @@ class MainActivity : FragmentActivity() {
                     var cursorOrder by remember { mutableStateOf(0) }
                     var comicPages by remember { mutableStateOf<List<File>>(emptyList()) }
                     var comicCursorPage by remember { mutableStateOf(0) }
+    // copy-A A4: per-book reading mode (Mihon viewerFlags).
+    var readerMode by remember { mutableStateOf(ReadingMode.DEFAULT) }
                     var roomMode by remember { mutableStateOf(RoomMode.COMPOSE_FALLBACK) }
                     var godotMounted by remember { mutableStateOf(false) }
                     var minimalMode by remember { mutableStateOf(false) }
@@ -296,6 +299,10 @@ class MainActivity : FragmentActivity() {
                         lifecycleScope.launch {
                             currentBookId = book.bookId
                             title = book.title
+                            // copy-A A4: per-book reading mode (Mihon viewerFlags).
+                            readerMode = withContext(Dispatchers.IO) {
+                                databases.userStateDatabase.readerSettingsStore.getReadingMode(book.bookId)
+                            }
                             if (book.isComic) {
                                 val loaded = withContext(Dispatchers.IO) {
                                     val pages = pageStore.listPages(book.bookId)
@@ -332,7 +339,16 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    val importLauncher = rememberLauncherForActivityResult(
+                    // copy-A A4: apply + persist a per-book reading mode (Mihon viewerFlags).
+    fun onReaderModeChange(mode: ReadingMode) {
+        readerMode = mode
+        val bookId = openedComic?.bookId ?: return
+        lifecycleScope.launch(Dispatchers.IO) {
+            databases.userStateDatabase.readerSettingsStore.setReadingMode(bookId, mode)
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.OpenDocument()
                     ) { uri ->
                         if (uri != null) {
@@ -545,7 +561,9 @@ class MainActivity : FragmentActivity() {
                                         databases.userStateRepository.save(progress)
                                     }
                                 },
-                                onOpenLibrary = { showLibrary = true }
+                                onOpenLibrary = { showLibrary = true },
+                                readingMode = readerMode,
+                                onReadingModeChange = { mode -> onReaderModeChange(mode) }
                             )
 
                             else -> ReaderScreen(
@@ -594,7 +612,9 @@ class MainActivity : FragmentActivity() {
                                 companionLabel = companionLabel,
                                 onOpenSettings = { showSettings = true },
                                 onVoiceTurn = { handleVoiceTurn() },
-                                onOpenLibrary = { showLibrary = true }
+                                onOpenLibrary = { showLibrary = true },
+                                readingMode = readerMode,
+                                onReadingModeChange = { mode -> onReaderModeChange(mode) }
                             )
                         }
 

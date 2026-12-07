@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.SqliteFts5RagEngine
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
@@ -97,6 +98,10 @@ fun ReaderScreen(
     footerSettings: FooterSettings = FooterSettings(),
     footerClockText: String? = null,
     footerBatteryPercent: Int? = null,
+    // copy-A A4: per-book reading mode (Mihon viewerFlags), persisted by
+    // the caller through ReaderSettingsStore.
+    readingMode: ReadingMode = ReadingMode.DEFAULT,
+    onReadingModeChange: (ReadingMode) -> Unit = {},
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -179,6 +184,11 @@ fun ReaderScreen(
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(themeProfile.colors.footerText)
+                        )
+                        // copy-A A4: per-book reading mode picker.
+                        ReadingModeSelector(
+                            readingMode = readingMode,
+                            onReadingModeChange = onReadingModeChange
                         )
                     }
                 }
@@ -335,4 +345,39 @@ private fun SpoilerSafeSearchBar(
             }
         }
     }
+}
+
+/**
+ * Per-book reading-mode picker (copy-A A4; Mihon ReadingMode flag values).
+ * Shared by the text reader and the comic viewport. The selected mode is
+ * prefixed with a bullet; Default means "use the global default (L→R)".
+ */
+@Composable
+internal fun ReadingModeSelector(
+    readingMode: ReadingMode,
+    onReadingModeChange: (ReadingMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        for (mode in ReadingMode.entries) {
+            TextButton(onClick = { onReadingModeChange(mode) }) {
+                Text(
+                    if (mode == readingMode) "• ${modeLabel(mode)}" else modeLabel(mode),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+private fun modeLabel(mode: ReadingMode): String = when (mode) {
+    ReadingMode.DEFAULT -> "Default"
+    ReadingMode.LEFT_TO_RIGHT -> "L→R"
+    ReadingMode.RIGHT_TO_LEFT -> "R→L"
+    ReadingMode.VERTICAL -> "Vertical"
+    ReadingMode.WEBTOON -> "Webtoon"
+    ReadingMode.CONTINUOUS_VERTICAL -> "Continuous"
 }
