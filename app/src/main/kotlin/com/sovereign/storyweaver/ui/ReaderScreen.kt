@@ -2,7 +2,6 @@ package com.sovereign.storyweaver.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.sovereign.storyweaver.data.SqliteFts5RagEngine
@@ -42,6 +42,13 @@ import com.sovereign.storyweaver.domain.ChapterRange
 import com.sovereign.storyweaver.domain.RagChunkHit
 import com.sovereign.storyweaver.godot.ComposeFallbackRoomBridge
 import kotlinx.coroutines.launch
+
+/** Map a typography alignment onto Compose TextAlign. */
+private fun textAlignFor(alignment: ReaderTextAlignment): TextAlign = when (alignment) {
+    ReaderTextAlignment.START -> TextAlign.Start
+    ReaderTextAlignment.CENTER -> TextAlign.Center
+    ReaderTextAlignment.JUSTIFY -> TextAlign.Justify
+}
 
 private data class ParagraphBlock(
     val chapterIdx: Int,
@@ -55,14 +62,14 @@ private data class ParagraphBlock(
  * tap-background to hide/show chrome, and a ComposeFallbackRoomBridge
  * backdrop slot until WO-002 mounts GodotFragment.
  *
- * Copy-D D1: tap zones (Mihon ViewerNavigation, Apache-2.0). When
- * [tapZoneSettings] is enabled, taps on empty reader area resolve through
- * [TapZoneMap]: MENU toggles chrome, FORWARD/BACKWARD call
- * [onTapZoneForward]/[onTapZoneBackward] (the caller owns paragraph
- * navigation; StoryWeaver has no page-turn in the text reader yet). DISABLED
- * (the default) preserves the WO-001 behaviour. Taps landing on a paragraph
- * still set the cursor - the paragraph clickable consumes those before the
- * zone handler sees them.
+ * Copy-D D5: theme profiles (clean-room from FBReader ColorProfile /
+ * ZLTextBaseStyle + Lectern L6 patterns). [themeProfile] supplies the 12
+ * per-element colors (text + footer readout in v1; surfaces stay Material),
+ * [typography] the font size / line spacing / margins / alignment, and
+ * [footerSettings] the progress readout. No publisher CSS pipeline exists
+ * in StoryWeaver's plain-text path yet, so the CSS-obedience toggles are
+ * stored in the model for that future pipeline and do not change rendering
+ * today.
  */
 @Composable
 fun ReaderScreen(
@@ -85,10 +92,11 @@ fun ReaderScreen(
     playingOrder: Int = -1,
     onPlayPause: () -> Unit = {},
     onAskTextChange: (String) -> Unit = {},
-    tapZoneSettings: TapZoneSettings = TapZoneSettings.DISABLED,
-    isRightToLeft: Boolean = false,
-    onTapZoneForward: () -> Unit = {},
-    onTapZoneBackward: () -> Unit = {},
+    themeProfile: ReadingThemeProfile = ReadingThemeProfiles.DAY,
+    typography: TypographySettings = TypographySettings(),
+    footerSettings: FooterSettings = FooterSettings(),
+    footerClockText: String? = null,
+    footerBatteryPercent: Int? = null,
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -109,6 +117,12 @@ fun ReaderScreen(
         blocks.firstOrNull { block -> block.sentences.any { it.globalOrder == cursorOrder } }
             ?.let { it.chapterIdx to it.paragraphIdx }
     }
+    // Footer progress: paragraphs are the reader's pages in v1.
+    val totalPages = blocks.size
+    val currentPageNumber = remember(blocks, cursorBlockKey) {
+        val idx = blocks.indexOfFirst { (it.chapterIdx to it.paragraphIdx) == cursorBlockKey }
+        if (idx >= 0) idx + 1 else 1
+    }
     val playingBlockKey = remember(blocks, playingOrder) {
         if (playingOrder < 0) null else blocks.firstOrNull { block ->
             block.sentences.any { it.globalOrder == playingOrder }
@@ -125,28 +139,7 @@ fun ReaderScreen(
         }
     }
 
-    val zonesEnabled = tapZoneSettings.mode != TapNavigationMode.DISABLED
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (zonesEnabled) {
-                    Modifier.pointerInput(tapZoneSettings, isRightToLeft) {
-                        detectTapGestures { offset ->
-                            val x = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            val y = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                            when (TapZoneMap.actionAt(tapZoneSettings, isRightToLeft, x, y)) {
-                                TapAction.MENU -> showChrome = !showChrome
-                                TapAction.FORWARD -> onTapZoneForward()
-                                TapAction.BACKWARD -> onTapZoneBackward()
-                            }
-                        }
-                    }
-                } else {
-                    Modifier
-                }
-            )
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         // WO-003: the Godot fragment container now lives at the MainActivity root
         // (stable across Reader/Comic/Library switches). This screen only draws
         // its gradient when told to (Minimal Mode or no mounted room); in Godot
@@ -176,6 +169,17 @@ fun ReaderScreen(
                                 "Room: ${preset.presetKey} ($roomStatusSuffix) · Companion: $companionLabel",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Text(
+                            formatFooter(
+                                currentPageNumber,
+                                totalPages,
+                                footerSettings,
+                                footerClockText,
+                                footerBatteryPercent
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(themeProfile.colors.footerText)
+                        )
                     }
                 }
             }
@@ -187,7 +191,7 @@ fun ReaderScreen(
                     .fillMaxWidth()
                     // Tap (without scroll) toggles chrome; paragraph taps still win.
                     .clickable { showChrome = !showChrome }
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = typography.coercedMarginDp.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(blocks, key = { "b-${it.chapterIdx}-${it.paragraphIdx}" }) { block ->
@@ -196,7 +200,7 @@ fun ReaderScreen(
                             Text(
                                 chapterTitles[block.chapterIdx] ?: "Chapter ${block.chapterIdx + 1}",
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = Color(themeProfile.colors.text),
                                 modifier = Modifier.padding(top = 12.dp)
                             )
                         }
@@ -216,7 +220,12 @@ fun ReaderScreen(
                         ) {
                             Text(
                                 text = block.sentences.joinToString(" ") { it.text },
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    color = Color(themeProfile.colors.text),
+                                    fontSize = typography.coercedFontSizeSp.sp,
+                                    lineHeight = typography.lineHeightSp().sp,
+                                    textAlign = textAlignFor(typography.alignment)
+                                ),
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
