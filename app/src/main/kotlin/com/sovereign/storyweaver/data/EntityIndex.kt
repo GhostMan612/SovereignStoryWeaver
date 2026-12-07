@@ -84,6 +84,18 @@ data class MentionJump(
     val returnLabel: String // e.g. "Back to page 12"
 )
 
+/** M-07: one row of `entity_facts` — first-mention fact for a capitalised span. */
+data class EntityFact(
+    /** Lowercase lookup key (e.g. "clementine hale"). */
+    val entityKey: String,
+    /** Display form as first written (e.g. "Clementine Hale"). */
+    val displayName: String,
+    /** The first-mention sentence (stored as `fact_text`). */
+    val factText: String,
+    /** `global_order` of the first mention. */
+    val sourceOrder: Int
+)
+
 object EntityIndex {
     const val MAX_MENTIONS_PER_BOOK = 500
     const val MAX_DESCRIPTION_CHARS = 280
@@ -98,6 +110,13 @@ object EntityIndex {
     private val SPAN_REGEX = Regex(
         """\b([A-Z][a-z]+(?:\s+(?:of|the|van|von|de|di))?(?:\s+[A-Z][a-z]+)+)\b"""
     )
+
+    // M-07: first-mention fact spans. Two or more consecutive capitalised
+    // words, apostrophes allowed ("O'Brien Hale"); NO lowercase connectors
+    // and NO >=2-occurrences threshold — unlike [SPAN_REGEX]/[extract] above,
+    // which is the C2 X-Ray rule. Single capitalised words are NOT indexed.
+    private val FACT_SPAN_REGEX =
+        Regex("""\b([A-Z][a-z]+(?:'[a-z]+)?(?:\s+[A-Z][a-z]+(?:'[a-z]+)?)+)\b""")
     private val STOPWORDS = setOf("The", "A", "An", "And", "But", "For", "With", "From", "Chapter", "Part")
 
     /**
@@ -151,6 +170,36 @@ object EntityIndex {
             }
         }
         return entities.sortedBy { it.firstOrder } to mentions.sortedBy { it.globalOrder }
+    }
+
+    /**
+     * M-07: extracts one [EntityFact] per distinct capitalised multi-word
+     * span (e.g. "Elena Voss", "Clementine Hale"), keyed by its first
+     * mention (`source_order`). This is the spoiler trap's second half:
+     * `SpoilerVerifier`'s unseen-future-proper-noun check was vacuous in
+     * production because nothing ever inserted into `entity_facts`.
+     * First-mention order wins per entity; later mentions are ignored. The >=2-occurrences variant was rejected: in
+     * the 60-sentence seed book no multi-word name occurs twice, so >=2x
+     * would leave the spoiler trap dead on the only shipped book.
+     * Pure Kotlin (no Android dependency) so the extractor is JVM-testable.
+     */
+    fun extractEntities(orderedSentences: List<Pair<Int, String>>): List<EntityFact> {
+        val byKey = linkedMapOf<String, EntityFact>()
+        for ((order, text) in orderedSentences) {
+            for (match in FACT_SPAN_REGEX.findAll(text)) {
+                val display = match.groupValues[1].trim()
+                val key = display.lowercase()
+                if (key !in byKey) {
+                    byKey[key] = EntityFact(
+                        entityKey = key,
+                        displayName = display,
+                        factText = text.trim(),
+                        sourceOrder = order
+                    )
+                }
+            }
+        }
+        return byKey.values.toList()
     }
 
     /** Alias-merge: spans sharing a surname where one span's words are a subset of the other's. */

@@ -6,6 +6,8 @@ import com.sovereign.storyweaver.data.SqliteFts5RagEngine
 import com.sovereign.storyweaver.data.UserStateDatabase
 import com.sovereign.storyweaver.data.sha256Hex
 import com.sovereign.storyweaver.domain.ReadingProgress
+import com.sovereign.storyweaver.network.GroundedReply
+import com.sovereign.storyweaver.qa.SpoilerVerifier
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -174,5 +176,35 @@ class SeedImportAndSpoilerGateTest {
 
         val atStart = ragEngine.immediateContext(bookId, currentGlobalOrder = 0)
         assertEquals(listOf(0), atStart.map { it.globalOrder })
+    }
+
+    @Test
+    fun seedImportPopulatesEntityFactsSoSpoilerTrapIsLive() {
+        importSeed()
+        // M-07: the trap's unseen-entity input is no longer an empty table.
+        // "Clementine Hale" is first revealed at order 43 (Ch. 2); at the
+        // end-of-Ch.1 cursor it must be a future entity, while Ch.1 names
+        // ("Elena Voss" order 0, "Bram Hale" order 4) must not be.
+        val future = bookDb.futureEntityNames(bookId, endOfChapter1)
+        assertTrue(future.contains("Clementine Hale"))
+        assertTrue(future.none { it.equals("Elena Voss", ignoreCase = true) })
+        assertTrue(future.none { it.equals("Bram Hale", ignoreCase = true) })
+        // …and the verifier now refuses a reply naming her, using the real
+        // future-entity set instead of a hand-injected one.
+        val refused = SpoilerVerifier.verifyNoSpoilerLeak(
+            reply = GroundedReply("Clementine Hale is waiting below.", listOf(10)),
+            cursor = endOfChapter1,
+            unseenFutureEntities = future
+        )
+        assertEquals(
+            "That hasn't come up yet in what we've read so far.",
+            refused.spokenText
+        )
+        // Re-import stays idempotent: no duplicate entity rows.
+        importSeed()
+        val factCount = bookExec.query(
+            "SELECT COUNT(*) AS n FROM entity_facts WHERE book_id = ?", listOf(bookId)
+        ).single()["n"].let { (it as Number).toInt() }
+        assertEquals(3, factCount)
     }
 }
