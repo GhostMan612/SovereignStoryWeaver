@@ -26,7 +26,7 @@ SovereignStoryWeaver/
 ├── app/                                   # Native Kotlin + Jetpack Compose Android app
 ├── godot_room/                            # Godot 4 (GLES3) cozy virtual reading room
 ├── proxy/                                 # Thin FastAPI metered proxy (zero keys in APK)
-└── .github/workflows/ci.yml               # CI gates (secret scan, schema, unit tests, APK)
+└── .github/workflows/ci.yml               # CI gates (secret scan, pytest, schema/manifest validation — no JVM unit tests, no APK build yet)
 ```
 
 ## Quickstart (Phase 0 -> Phase 1)
@@ -127,17 +127,22 @@ SovereignStoryWeaver/
   Evidence: `docs/evidence/WO-004/`. JVM gate: **38/38**.
 
 ## WO-006 Status (2026-12-06): Thin Proxy, 10-Day Trial & Spoiler-Safe Voice Q&A — DONE
-- **Proxy:** stateless FastAPI (`proxy/app/`): authoritative entitlement state
+- **Proxy:** stateless FastAPI (`proxy/app/`): entitlement state
   machine (`FREE_READER/TRIAL_ACTIVE/PREMIUM_ACTIVE/GRACE_PERIOD`, 10-day trial
   clock, 60 min/day narration + 25 Q&A/day caps with OK/WARN_80/EXCEEDED),
   idempotent Play RTDN webhook (`message_id` dedupe), deterministic
   `LocalMockTtsAdapter` at 24 kHz behind a swappable upstream interface, and
   redacted logging (`uid_hash/char_count/voice_tier/ttfb_ms/cache_hit` only).
+  (M-03: the proxy store is an **in-memory skeleton** — a restart resets
+  trials, quotas, and RTDN dedupe; the durable store is a pre-deployment
+  item, not shipped. M-05: premium narration returns **mock sine-tone
+  audio** until a real upstream + domain land — Glenn's call.)
   `POST /v1/qa` accepts only client excerpts (≤10k chars) under a closed-world
   extractive mock; zero persistence of prose.
 - **Android:** `ProxyClient` (HttpURLConnection, 10 s read timeout, backoff,
-  TLS-or-loopback only), `ProxyEntitlementProvider` (server-authoritative +
-  persisted offline trial math + debug simulation toggle), `ProxyNarrationEngine`
+  TLS-or-loopback only), `ProxyEntitlementProvider` (server snapshot +
+  persisted offline trial math + debug simulation toggle — the server
+  snapshot is authoritative only while the proxy holds it; see M-03), `ProxyNarrationEngine`
   (FREE/quota/offline → local TTS/FakeSine fallback; mid-sentence quota grace).
   FREE_READER keeps reader/bookmarks/notes/room fully unlocked, zero proxy calls.
 - **Voice Q&A:** orb tap → pause + −18 dB duck → LISTENING (SpeechRecognizer,

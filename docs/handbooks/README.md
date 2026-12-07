@@ -89,7 +89,7 @@ PRs are verified against that workflow only.
 
 ### Decisions for Glenn
 
-- **WO-004 numbering collision (open, from the audit):** the landed WO-003 doc says WO-004 wires the 3-bus mixer shell + `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Renumber one of them (e.g. GGUF to WO-005) or fold the mixer into the GGUF WO — before either lands. No other decision needed for placement.
+- **WO-004 numbering collision (resolved):** the 3-bus mixer landed as WO-004 (`63f74cf`) and GGUF / on-device narration is WO-005 (merged `dd014ed`). No decision needed.
 
 ---
 
@@ -224,11 +224,11 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- Nothing on-device exists in the repo yet: code search for `GGUF` returns 0 hits; `app/build.gradle.kts` has no NDK/CMake block and no native dependency; the repo tree has no `.cpp`/`.c` files (the only native code is the Godot AAR). On-device narration (WO-005) is in flight, not landed — main has 0 PRs and WO-004 builder work sits outside the repo.
+- Nothing on-device exists in the repo yet: code search for `GGUF` returns 0 hits; `app/build.gradle.kts` has no NDK/CMake block and no native dependency; the repo tree has no `.cpp`/`.c` files (the only native code is the Godot AAR). On-device narration (WO-005) has landed on main (merged `dd014ed`); the WO-004 mixer landed earlier (`63f74cf`).
 - Pack 1 (GGUF/quant/KV) and Pack 5 (Android NDK llama.cpp) are the WO-005 working material; there is no code for them to contradict yet.
 - Pack 8 (offline model delivery / SHA-256 / storage hygiene) maps to the repo's existing SHA-256 practice: WO-003's `SafBookImporter` does temp-file streaming SHA-256 (commit `cc125a8` message, verified live), so the delivery pattern is familiar, just not applied to models.
 - Pack 9 (benchmarking / CI model gates) has no CI to hook into yet: live `.github/workflows/ci.yml` runs only a secret-scan grep and schema/manifest validation.
-- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) is in flight, not landed.
+- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) has landed on main (merged `dd014ed`).
 
 ### Corrections
 
@@ -237,7 +237,7 @@ PRs are verified against that workflow only.
 ### Decisions for Glenn
 
 - **Shared GGUF store parent folder — DECIDED:** Documents, canonical path `/storage/emulated/0/Documents/.Sovereign_GGUFs` (Glenn, 22:13 CST — KEEP Documents; root is out). This matches HuntingDog/MemoirForge as shipped.
-- **WO-004 numbering collision (audit flag 1):** the landed WO-003 doc says WO-004 wires the 3-bus mixer / `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Decide: renumber GGUF to WO-005, or fold the mixer into the GGUF WO — before either lands. (This placement follows the parent brief's "WO-005 in flight" wording.)
+- **WO-004 numbering collision (resolved):** the mixer landed as WO-004 (`63f74cf`); GGUF / on-device narration is WO-005 (merged `dd014ed`).
 
 ---
 

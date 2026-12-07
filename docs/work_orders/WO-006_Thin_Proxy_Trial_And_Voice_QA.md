@@ -8,10 +8,10 @@
 ## 1. Concrete Files, Interfaces & Invariants
 1. **Thin Metered Proxy (`proxy/app/`):**
    - Stateless FastAPI service with zero prose persistence and redacted logging (log only `uid_hash`, `char_count`, `voice_tier`, `ttfb_ms`, `cache_hit` — **never** log book text, titles, or Q&A transcripts).
-   - **Entitlement & 10-Day Trial State Machine (`proxy/app/entitlements.py`):** Authoritative server-side states (`FREE_READER`, `TRIAL_ACTIVE`, `PREMIUM_ACTIVE`, `GRACE_PERIOD`), 10-day trial clock, daily trial caps (60 min/day narration, 25 Q&A turns/day), and idempotent Google Play RTDN webhook handler (`/v1/webhooks/play-rtdn`) deduplicated by `message_id`.
+   - **Entitlement & 10-Day Trial State Machine (`proxy/app/entitlements.py`):** Server-side states (`FREE_READER`, `TRIAL_ACTIVE`, `PREMIUM_ACTIVE`, `GRACE_PERIOD`), 10-day trial clock, daily trial caps (60 min/day narration, 25 Q&A turns/day), and idempotent Google Play RTDN webhook handler (`/v1/webhooks/play-rtdn`) deduplicated by `message_id`. (M-03: the store is an **in-memory skeleton** — `EntitlementStore` keeps records in a dict, so a proxy restart resets trials, quotas, and RTDN dedupe. The state machine is authoritative only within one process lifetime; a durable backing store is a pre-deployment item.)
    - **Endpoints (`proxy/app/main.py`):**
      - `GET /v1/entitlement` — returns tier, `trial_days_remaining`, and quota state (`OK`, `WARN_80`, `EXCEEDED`).
-     - `POST /v1/narrate/stream` — verifies entitlement/quota, resolves `voice_profile_id` from `manifests/voice_profiles.json`, streams 24 kHz PCM/OGG via swappable `UpstreamTtsAdapter` (ship deterministic `LocalMockTtsAdapter` for zero-key CI/local dev + env-var cloud adapter interface).
+     - `POST /v1/narrate/stream` — verifies entitlement/quota, resolves `voice_profile_id` from `manifests/voice_profiles.json`, streams 24 kHz PCM via swappable `UpstreamTtsAdapter` (ship deterministic `LocalMockTtsAdapter` — mock sine-tone audio, not a real voice — for zero-key CI/local dev + env-var cloud adapter interface; a real upstream + domain are Glenn's call, M-05).
      - `POST /v1/qa` — accepts **only** client-retrieved excerpts (`<= 2,500` tokens total) + user question, applies the strict closed-world text-only system prompt, and returns `GroundedReply(spoken_text, cited_orders)`.
 2. **Android Proxy Client & Entitlement (`app/src/main/kotlin/com/sovereign/storyweaver/network/`):**
    - Implement `ProxyEntitlementProvider : EntitlementProvider` and `ProxyNarrationEngine : NarrationEngine` (TLS-only base URL via `BuildConfig`, 10 s per-read timeout, exponential backoff, graceful fallback to `AndroidLocalTtsNarrationEngine` when offline or on `FREE_READER`).
@@ -29,6 +29,7 @@
 - **Post-Generation Spoiler Trap:** `verifyNoSpoilerLeak()` blocks any reply containing `citedOrder > cursor` or any proper noun from `unseenFutureEntities`, substituting `"That hasn't come up yet in what we've read so far."`
 - **Zero-Evidence Fast Refusal:** If `SqliteFts5RagEngine` returns 0 hits and the query isn't a recency recap, refuse locally without calling `/v1/qa`.
 - **Quota Mid-Sentence Grace:** Hitting 100% daily trial quota finishes the active sentence cleanly before switching to free/local mode.
+- **Prefetch Quota Trade-off (m-01):** `PrefetchNarrationQueue` pre-renders 2 sentences ahead through the metered proxy, so prefetched sentences are charged even when a seek/pause drops them unheard, and their text leaves the device before the user reads it. Accepted trade-off for now; revisit when quota is charged on playback rather than on stream.
 - **CI Coverage:** Add `pytest proxy/tests/` to `.github/workflows/ci.yml`.
 
 ## 3. Objective Exit Criteria
