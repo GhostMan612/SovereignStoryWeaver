@@ -7,6 +7,10 @@ plugins {
 android {
     namespace = "com.sovereign.storyweaver"
     compileSdk = 35
+    // WO-005: NDK for the vendored llama.cpp runtime (storyweaver_llama).
+    // Same version as the HuntingDog reference port; the laptop/CI build
+    // must have this NDK + CMake 3.22.1 (see app/src/main/cpp/CMakeLists.txt).
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.sovereign.storyweaver"
@@ -42,6 +46,17 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    // WO-005: vendored llama.cpp via FetchContent (port of HuntingDog's
+    // CMakeLists.txt, lib renamed storyweaver_llama). The .so is arm64-v8a
+    // only (abiFilters above); its 16 KB ELF alignment must be verified in
+    // the APK on the laptop/CI gate, like the Godot libs in WO-002.
+    externalNativeBuild {
+        cmake {
+            version = "3.22.1"
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
     buildFeatures {
         compose = true
@@ -99,4 +114,8 @@ dependencies {
     // same schema SQL + spoiler-barrier query as on device.
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("org.json:json:20240303")
+    // WO-005: device tests (fd load, grant loss) — @Ignore'd, Moto G leg only.
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

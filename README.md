@@ -152,6 +152,40 @@ SovereignStoryWeaver/
 - Live fix: FTS5 AND→OR ranked recall (natural questions returned 0 hits under
   AND; SQL spoiler predicate unchanged — WO-001 gate test updated to the true
   invariant: no hit may end past cursor or contain the twist).
+## WO-005 Status (2026-12-06): Shared GGUF Store + On-Device Narration — BUILT, device gate pending
+- **Numbering:** this is WO-005 — WO-004 (3-bus mixer shell + `MediaSessionService`)
+  landed on main as `63f74cf` while this WO was being built; the branch was merged
+  with main and the two narration paths reconciled (see below).
+- **Store:** port of HuntingDog's seven shared-store files to
+  `com.sovereign.storyweaver.ai`, adapted to the Documents parent
+  `/storage/emulated/0/Documents/.Sovereign_GGUFs`. The user picks the
+  `.Sovereign_GGUFs` folder itself, inside Documents (a subfolder pick,
+  which the picker allows), as the tree; the store never creates a
+  folder elsewhere and never falls back to any other parent. Scanner (GGUF header
+  parse + `models.json` cross-check), SHA-256-before-load gate, fd loader
+  (`/proc/self/fd/<n>`, never a copy to app-private storage), downloader
+  (`.tmp` + verify + move), suggester (Moto G: Qwen3.5-0.8B / LFM3-1.7B
+  only, never 3B+). Migration is a recorded no-op — StoryWeaver shipped no
+  local model before this WO. `models.json` uses a hand-rolled JSON
+  reader/writer (`ModelsJson` — no serialization plugin in this repo).
+- **Narration (the honest boundary):** the local GGUF LLM *directs*
+  narration only — expressive phrasing + `[pause N]` markers for the
+  sentence being read, prompt containing only that sentence (spoiler
+  barrier holds). Android TTS *speaks* (`synthesizeToFile` → WAV parse →
+  PCM chunks). No model / no runtime ⇒ TTS-only degradation, never
+  silence, never fake PCM. Orb tap speaks the sentence at the cursor **only
+  when a GGUF model is loaded**; otherwise it is exactly WO-004's pulse and
+  the `StoryPlaybackService` stays the single owner of audio. Real RMS feeds
+  both room bridges. Models screen: Settings → Models
+  (folder, verified state, suggestion, download, Change folder, Rescan).
+  Open follow-up: unify the two TTS paths / route GGUF-directed PCM through
+  Bus 1 via the service.
+- **Native:** `storyweaver_llama` JNI + CMake FetchContent port of
+  HuntingDog's (llama.cpp `b8999`); `ndkVersion 27.2.12479018`, CMake
+  3.22.1. The native compile, the `libstoryweaver_llama.so` 16 KB ELF
+  alignment, the Gradle Android build, and the Moto G fd-load leg are
+  laptop/CI-only — no Android SDK on the build VM used for this WO.
+  Device tests (`Wo005DeviceTest`) are `@Ignore`d for the Moto G leg.
 
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH

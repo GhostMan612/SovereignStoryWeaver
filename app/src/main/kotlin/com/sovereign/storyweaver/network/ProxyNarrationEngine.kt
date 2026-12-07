@@ -59,7 +59,8 @@ class ProxyNarrationEngine(
                     VoiceEvent.PcmChunk(
                         sentenceId = cue.sentenceId,
                         pcm = bytes,
-                        wordOffsetsMs = if (first) estimatedOffsets else IntArray(0)
+                        wordOffsetsMs = if (first) estimatedOffsets else IntArray(0),
+                        sampleRateHz = STREAM_SAMPLE_RATE_HZ // WO-005 rebase: proxy contract, 24 kHz (see companion)
                     )
                 )
                 first = false
@@ -115,5 +116,11 @@ class ProxyNarrationEngine(
 
     companion object {
         private const val WORD_MS = 380
+        // WO-005 rebase: PcmChunk now carries its rate. The proxy streams
+        // 24 kHz mono PCM16LE (proxy/app/main.py SAMPLE_RATE, X-Audio-Rate
+        // header); NarrationStreamClient carries bytes only, so the rate is
+        // the proxy contract — if upstream changes rate, wire X-Audio-Rate
+        // through the client instead of assuming it here.
+        private const val STREAM_SAMPLE_RATE_HZ = 24_000
     }
 }

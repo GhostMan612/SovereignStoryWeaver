@@ -50,6 +50,7 @@ fun RoomSettingsSheet(
     selectedPresetKey: String,
     onMinimalModeChange: (Boolean) -> Unit,
     onPresetSelected: (RoomPreset) -> Unit,
+    onOpenModels: () -> Unit = {},
     onDismiss: () -> Unit,
     voiceGain: Float = 1.0f,
     ambienceGain: Float = 0.8f,
@@ -208,6 +209,25 @@ fun RoomSettingsSheet(
                 Switch(checked = nightMode, onCheckedChange = onNightModeChange)
             }
 
+            HorizontalDivider()
+
+            Text("Models", style = MaterialTheme.typography.titleSmall)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenModels() }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column {
+                    Text("On-device narration models", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Shared .Sovereign_GGUFs folder, scanned models, download.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
