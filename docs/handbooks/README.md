@@ -426,3 +426,40 @@ PRs are verified against that workflow only.
 
 ---
 
+## Android Audio, Oboe & Whisper ASR (10-Pack)
+
+- **File:** `docs/handbooks/android_audio_oboe_whisper_complete_masterbook.pdf` — 1,794,661 bytes, 21 pages
+- **SHA-256:** `2e059e0f874ea7e5…` (full: `2e059e0f874ea7e5c8cb7b32159c583da3fb841003c6b148d72cb7eedbdb868e`)
+- **Source:** Google Drive `coding cheat sheets`, file id `1vJTIawOuEhZQOyb2M_Mukfh2vXAjROuk`
+
+### Pack map
+
+- Pack 1 — Android Audio Stack & APIs: AAudio MMAP vs AudioFlinger, Oboe vs AudioRecord vs Media3.
+- Pack 2 — Oboe C++ Shell & Prefab: Gradle Prefab `oboe::oboe`, `AudioStreamBuilder`, lock-free queues.
+- Pack 3 — Disconnects, Buffers & XRuns: `onErrorAfterClose` recovery, 2x burst tuning.
+- Pack 4 — Lock-Free JNI Audio Bridges: C++20 `SpscRingBuffer` (alignas 64), `DirectByteBuffer`.
+- Pack 5 — Mic, AudioFocus & Foreground: `RECORD_AUDIO`, Android 14+ FGS microphone, focus handling.
+- Pack 6 — Voice DSP, Resampling & VAD: 80 Hz HPF, anti-aliased 48→16 kHz, Silero VAD, 300 ms frames.
+- Pack 7 — On-Device whisper.cpp: NDK 16 KB build, Q5_1 models, `n_threads=4`.
+- Pack 8 — Playback, Media3 & Metronomes: sample-accurate Oboe metronome clock, SoundPool, Media3.
+- Pack 9 — Audio Testing, Latency & CI: OboeTester, `adb dumpsys audio_flinger`/`meminfo`, host gates.
+- Pack 10 — Master Index & Visual Gallery: 4 blueprints, 15-row bug decoder, agent prompts.
+
+### Fit (verified against live main `cc125a8`)
+
+- **No Oboe, no Whisper, no mic code, no native code in the repo today — stated plainly.** Code search for `oboe` hits only the blueprint's planned "Native Oboe 3-bus lock-free C++ mixer" row; `whisper` hits only the blueprint mention and the unrelated `DeliveryStyle.WHISPER` narration-style enum in `domain/Models.kt`. There is no `externalNativeBuild`, no C++ source, no `RECORD_AUDIO` permission.
+- The mixer is interface-only: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:22-29` — `AudioMixerEngine` (`setBusGains(voice, ambience, sfx)`, `setAmbienceBed`, `triggerSpotSfx`, `pauseAll`). No implementation class, no Media3 dependency, no playback class anywhere in code. **Do not write "Media3 mixer shell landed"** — the only "Media3" hit in the repo is the blueprint's planned-implementation name `Media3StubMixer`; the `cc125a8` commit message overstates this.
+- The FGS hook the future mixer needs is half-declared: `app/src/main/AndroidManifest.xml:5` declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, but no `<service>` element exists yet.
+- Mic is explicitly off at the Godot layer: `godot_room/export_presets.cfg` sets `permissions/record_audio=false`. Pack 5 (mic/FGS) and Pack 7 (Whisper Q&A input) are future work, gated on a mic-permission decision.
+- The room bridge the mixer will drive already exists: `Contracts.kt:47-54` `VirtualRoomBridge` (`updateVoiceAmplitude(rms)`), backed by the shipped Godot bridge — Packs 2–4, 8 are the build material for wiring the real mixer behind `AudioMixerEngine`.
+
+### Corrections
+
+- None found in this pass. The audit's flag 3 (commit message overstates the mixer) is restated in Fit above rather than re-litigated here.
+
+### Decisions for Glenn
+
+- **WO-004 number collision (already open from the audit):** the landed WO-003 doc assigns WO-004 to the 3-bus mixer / `MediaSessionService`, while the GGUF on-device-narration work is also called WO-004. Decide before either lands: renumber GGUF to WO-005, or fold the mixer into the GGUF WO. This set is the mixer's working material, so the decision gates its use.
+
+---
+
