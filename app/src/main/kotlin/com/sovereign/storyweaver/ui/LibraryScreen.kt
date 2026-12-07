@@ -136,6 +136,17 @@ fun LibraryScreen(
                                 "${book.author} · ${formatLabel(book.format)}",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            // ComicInfo.xml metadata (copy-A A3): series +
+                            // number, writer, year, genre. The summary is
+                            // deliberately never shown here — it is
+                            // spoiler-bearing and waits for a gated surface.
+                            comicMetaLine(book)?.let { metaLine ->
+                                Text(
+                                    metaLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
                                 progressLabel(book),
                                 style = MaterialTheme.typography.bodySmall,
@@ -172,6 +183,15 @@ private fun formatLabel(format: BookFormat): String = when (format) {
     BookFormat.PDF_COMIC -> "PDF comic"
     BookFormat.PDF_TEXT -> "PDF"
     BookFormat.TXT -> "Text"
+}
+
+private fun comicMetaLine(book: LibraryBook): String? {
+    val seriesPart = book.comicSeries?.let { series ->
+        book.comicNumber?.let { "$series #$it" } ?: series
+    } ?: book.comicNumber?.let { "#$it" }
+    return listOfNotNull(seriesPart, book.comicWriter, book.comicYear?.toString(), book.comicGenre)
+        .joinToString(" · ")
+        .takeIf { it.isNotEmpty() }
 }
 
 private fun progressLabel(book: LibraryBook): String = if (book.isComic) {

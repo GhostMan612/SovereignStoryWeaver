@@ -119,7 +119,8 @@ class BookContentDatabase(
         author: String,
         format: String,
         sourceUri: String,
-        pageCount: Int
+        pageCount: Int,
+        metadata: ComicBookMetadata? = null,
     ): Int {
         require(pageCount > 0) { "Comic import requires at least one page" }
         if (bookExists(bookId)) {
@@ -139,6 +140,22 @@ class BookContentDatabase(
                 """.trimIndent(),
                 listOf(bookId, title, author, format, pageCount, sourceUri, System.currentTimeMillis())
             )
+            if (metadata != null) {
+                sql.execute(
+                    """
+                    INSERT INTO comic_metadata
+                        (book_id, series, number, summary, writer, artist, genre,
+                         year, month, day, publishing_status, has_comic_info)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    listOf(
+                        bookId, metadata.series, metadata.number, metadata.summary,
+                        metadata.writer, metadata.artist, metadata.genre, metadata.year,
+                        metadata.month, metadata.day, metadata.publishingStatus,
+                        if (metadata.hasComicInfo) 1 else 0,
+                    )
+                )
+            }
             sql.execute(
                 "INSERT INTO chapters (book_id, chapter_idx, title, start_order, end_order) VALUES (?, 0, 'Pages', 0, ?)",
                 listOf(bookId, pageCount - 1)
@@ -156,12 +173,44 @@ class BookContentDatabase(
         }
     }
 
+    /** ComicInfo.xml metadata for one book, if a comic_metadata row exists. */
+    fun comicMetadata(bookId: String): ComicBookMetadata? {
+        val rows = sql.query(
+            """
+            SELECT series, number, summary, writer, artist, genre,
+                   year, month, day, publishing_status, has_comic_info
+            FROM comic_metadata WHERE book_id = ?
+            """.trimIndent(),
+            listOf(bookId)
+        )
+        if (rows.isEmpty()) return null
+        val row = rows.first()
+        fun intOrNull(key: String): Int? = (row[key] as? Number)?.toInt()
+        return ComicBookMetadata(
+            series = row.stringOrNull("series"),
+            number = row.stringOrNull("number"),
+            summary = row.stringOrNull("summary"),
+            writer = row.stringOrNull("writer"),
+            artist = row.stringOrNull("artist"),
+            genre = row.stringOrNull("genre"),
+            year = intOrNull("year"),
+            month = intOrNull("month"),
+            day = intOrNull("day"),
+            publishingStatus = row.stringOrNull("publishing_status"),
+            hasComicInfo = intOrNull("has_comic_info") != 0,
+        )
+    }
+
     /** WO-003 library listing: every imported book, newest first. */
     fun libraryBooks(): List<LibraryBook> =
         sql.query(
             """
-            SELECT book_id, title, author, format, total_sentences, total_pages, imported_at_epoch_ms
-            FROM books ORDER BY imported_at_epoch_ms DESC, title ASC
+            SELECT b.book_id, b.title, b.author, b.format, b.total_sentences, b.total_pages,
+                   b.imported_at_epoch_ms,
+                   m.series AS comic_series, m.number AS comic_number, m.writer AS comic_writer,
+                   m.genre AS comic_genre, m.year AS comic_year
+            FROM books b LEFT JOIN comic_metadata m ON m.book_id = b.book_id
+            ORDER BY b.imported_at_epoch_ms DESC, b.title ASC
             """.trimIndent()
         ).map { row ->
             LibraryBook(
@@ -172,7 +221,12 @@ class BookContentDatabase(
                     .getOrDefault(BookFormat.TXT),
                 totalSentences = row.intAt("total_sentences"),
                 totalPages = row.intAt("total_pages"),
-                importedAtEpochMs = row.longAt("imported_at_epoch_ms")
+                importedAtEpochMs = row.longAt("imported_at_epoch_ms"),
+                comicSeries = row.stringOrNull("comic_series"),
+                comicNumber = row.stringOrNull("comic_number"),
+                comicWriter = row.stringOrNull("comic_writer"),
+                comicGenre = row.stringOrNull("comic_genre"),
+                comicYear = (row["comic_year"] as? Number)?.toInt(),
             )
         }
 

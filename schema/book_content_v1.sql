@@ -43,6 +43,22 @@ CREATE TABLE IF NOT EXISTS sentences (
 
 CREATE INDEX IF NOT EXISTS idx_sentences_chapter ON sentences(book_id, chapter_idx, global_order);
 
+CREATE TABLE IF NOT EXISTS comic_metadata (
+    book_id TEXT PRIMARY KEY,           -- SHA-256 hex of source file
+    series TEXT,                        -- ComicInfo Series (canonical title)
+    number TEXT,                        -- ComicInfo Number, or recognized chapter number
+    summary TEXT,                       -- ComicInfo Summary: SPOILER-BEARING, stored never rendered (see ComicInfo.kt)
+    writer TEXT,                        -- ComicInfo Writer (-> books.author)
+    artist TEXT,                        -- penciller/inker/colorist/letterer/coverArtist, joined
+    genre TEXT,                         -- ComicInfo Genre + Tags, joined
+    year INTEGER,
+    month INTEGER,
+    day INTEGER,
+    publishing_status TEXT,             -- ComicInfo PublishingStatus(Tachiyomi)
+    has_comic_info INTEGER NOT NULL DEFAULT 0,  -- 1 when a ComicInfo.xml was read, 0 when number-only
+    FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS comic_panels (
     book_id TEXT NOT NULL,
     page_idx INTEGER NOT NULL,

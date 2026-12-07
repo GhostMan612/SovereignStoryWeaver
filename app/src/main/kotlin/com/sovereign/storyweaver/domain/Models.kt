@@ -73,7 +73,15 @@ data class LibraryBook(
     val totalSentences: Int,
     val totalPages: Int,
     val importedAtEpochMs: Long,
-    val progressOrder: Int = 0
+    val progressOrder: Int = 0,
+    // ComicInfo.xml metadata (copy-A A3), null when the book has none.
+    // summary is stored in comic_metadata but never surfaced here: it is
+    // spoiler-bearing and waits for a spoiler-gated surface.
+    val comicSeries: String? = null,
+    val comicNumber: String? = null,
+    val comicWriter: String? = null,
+    val comicGenre: String? = null,
+    val comicYear: Int? = null,
 ) {
     val isComic: Boolean
         get() = format == BookFormat.CBZ || format == BookFormat.CBR || format == BookFormat.PDF_COMIC

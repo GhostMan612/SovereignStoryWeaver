@@ -65,13 +65,22 @@ class CbzBookImporter(
                 pageStore.storePage(bookId, pageIdx, ext, input)
             }
         }
+        // ComicInfo.xml metadata (copy-A A3): series becomes the title and
+        // writer the author, as in Mihon's copyFromComicInfo. Without a
+        // ComicInfo.xml the chapter number is still recognized from the
+        // file name (ChapterRecognition) and stored number-only.
+        val metadata = readComicInfo(reader)?.toBookMetadata()
+            ?: ChapterRecognition.parseChapterNumbers(
+                "", listOf(ChapterRecognition.ChapterInput(title)),
+            ).firstOrNull()?.chapter?.let { ComicBookMetadata(number = it) }
         bookContentDb.importComic(
             bookId = bookId,
-            title = title,
-            author = "Unknown",
+            title = metadata?.series?.takeIf { it.isNotBlank() } ?: title,
+            author = metadata?.writer?.takeIf { it.isNotBlank() } ?: "Unknown",
             format = format,
             sourceUri = sourceUri,
-            pageCount = pages.size
+            pageCount = pages.size,
+            metadata = metadata,
         )
         return bookId
     }

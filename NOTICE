@@ -79,3 +79,20 @@ library is BSD-2-Clause (see libarchive COPYING).
   ui/SettingsSheet.kt (Storage folders section). No Mihon source file
   carries a per-file license header; the repository-level Apache-2.0
   license governs (verified 7 Dec 2026).
+
+- A3 ComicInfo.xml metadata: source-local/src/main/kotlin/tachiyomi/
+  source/local/LocalSource.kt (ComicInfo fill, .noxml sentinel, cover
+  from first page) and core-metadata/src/main/java/tachiyomi/core/
+  metadata/comicinfo/ComicInfo.kt (ComicInfo model + copyFromComicInfo),
+  adapted into app/src/main/kotlin/com/sovereign/storyweaver/data/
+  ComicInfo.kt. Mihon's kotlinx.serialization XML binding became a JDK
+  DocumentBuilder parse; the .noxml sentinel was not carried over
+  (one-shot import, not a directory watch). Rebase note: the
+  readComicInfo(ZipFile) overload gained an ArchiveReader overload for
+  the copy-A2 importFromArchive path.
+- A3 chapter-number recognition: domain/src/main/java/tachiyomi/domain/
+  chapter/service/ChapterRecognition.kt (regex pipeline) + its unit test,
+  adapted into data/ChapterRecognition.kt and
+  app/src/test/kotlin/com/sovereign/storyweaver/ChapterRecognitionTest.kt
+  (JUnit 5 + Kotest -> JUnit 4; Mihon's Chapter model -> local
+  ChapterInput).
