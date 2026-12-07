@@ -93,3 +93,41 @@ PRs are verified against that workflow only.
 
 ---
 
+## Expressive Neural TTS, Realtime Voice & Barge-In (10-Pack)
+
+- **File:** `docs/handbooks/expressive_neural_tts_realtime_voice_barge_in_complete_masterbook.pdf` — 399,856 bytes, 11 pages, SHA-256 `51225b30b36c155e…` (full: `51225b30b36c155e520e4ecf36b69829905dd4844472d48728470bc1b263308b`)
+- **Source:** Google Drive folder `coding cheat sheets`, file id `1rV59QIjvIW2Mas6EBbF7TcQIDpq2twVE` (downloaded 6 Dec 2026, byte count verified exact)
+- **Rank:** #3 in the StoryWeaver gap audit — Pack 1 is the exact narration interface in code; Packs 6 and 8 are the narration build's critical path.
+
+### Pack map
+
+- Pack 1: NarrationEngine Interface & Provider Abstraction — the exact interface in `domain/Contracts.kt`.
+- Pack 2: Prosody, Natural Cadence & Emotion Tagging — `DeliveryStyle` / `styleHint` already in the schema.
+- Pack 3: Look-Ahead Pre-Fetch & Gapless Sentence Queue — future; no queue or provider impl in code.
+- Pack 4: Realtime Voice Turns: WebSocket vs WebRTC — future; no voice-turn transport in code.
+- Pack 5: VAD, Acoustic Echo Cancellation & Barge-In — future; no VAD or mic code in the app.
+- Pack 6: Media3, MediaSession & Lock-Screen Controls — future; no Media3 in code.
+- Pack 7: Multi-Character Attribution & Voice Casting — `book_cast_overrides` + voice profiles shipped.
+- Pack 8: Audio-to-Text Sync & Live Word Highlighting — sync hooks shipped (`wordOffsetsMs`, `playback_offset_ms`).
+- Pack 9: Offline Degradation, Retries & Network Resilience — future; no provider impl yet.
+- Pack 10: Voice QA Harness, Latency Benchmarks & Sign-Off — future; CI runs no voice tests.
+
+### Fit (verified against live main `cc125a8`)
+
+- Pack 1: `NarrationEngine.synthesizeStream(DirectedSentence): Flow<VoiceEvent>` + `cancelActive()` — `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:12–16`; `DirectedSentence` carries `speakerKey`, `voiceProfileId`, `paceMultiplier`, `pauseBeforeMs`/`pauseAfterMs` — `domain/Models.kt:26–35`. Interface only; no implementation exists on main.
+- Pack 2: `DeliveryStyle` (`CALM`, `TENSE`, `WHISPER`, `EXCITED`, `SOMBER`, `SARCASM`, `URGENT`) — `domain/Models.kt:7`; `sentences.style_hint` in `schema/book_content_v1.sql`.
+- Pack 5: no voice-input code in the app — code search for `VAD` returns 0 hits, and `RECORD_AUDIO` appears only in `godot_room/export_presets.cfg`, not in app code.
+- Pack 6: no Media3/MediaSession in code — search for `Media3` hits only the blueprint doc; `app/build.gradle.kts:57–81` has no Media3/ExoPlayer dependency; `MediaSessionService` appears only in docs. `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is declared in the manifest with no service behind it.
+- Pack 7: per-book character→voice mapping — `book_cast_overrides` (`book_id`, `character_key`, `voice_profile_id`) — `schema/user_state_v1.sql:33–38`; four profiles (2 narrator, 2 character; tiers STANDARD/ULTRA) — `manifests/voice_profiles.json`.
+- Pack 8: word-level sync hook — `VoiceEvent.PcmChunk.wordOffsetsMs` — `domain/Contracts.kt:7`; resume offset persisted — `reading_progress.playback_offset_ms` — `schema/user_state_v1.sql:10`.
+
+### Corrections
+
+- Pack 1's interface matches `Contracts.kt` exactly, but the book's streaming machinery (Packs 3, 9: prefetch queue, retries, offline fallback) is unbuilt — there is no `NarrationEngine` implementation on main, and `AndroidTtsFallback` appears only in the blueprint as a planned MVP implementation. Pack 6 (Media3/MediaSession lockscreen) likewise has no code behind it yet. Read Packs 3–6, 9–10 as the build spec, not as shipped behavior.
+
+### Decisions for Glenn
+
+- None for placement.
+
+---
+
