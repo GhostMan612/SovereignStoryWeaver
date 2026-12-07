@@ -673,3 +673,34 @@ Decisions for Glenn: none specific to this set.
 
 ---
 
+## Godot 4 Profiling, Mobile Frame Budgets & Asset Optimization (v1.2)
+
+File: `docs/handbooks/godot4_profiling_frame_budgets_complete_masterbook_v1_2.pdf` — 1,236,633 bytes, 12 pages, SHA-256 `5986671b92adfd12…` (full hash in `manifest.json`). v1.2 only — the unversioned complete (1,229,447 bytes) and v1.1 (1,230,145 bytes) are NOT placed.
+
+Pack map:
+
+- Pack 1 — Frame Budgets & Monitors: Performance API, GPU render ms, Visual Profiler, orphans.
+- Pack 2 — Batching & Renderers: MultiMesh, shared materials, Compatibility vs. Mobile.
+- Pack 3 — VRAM & Vault Budgets: ETC2/ASTC compression, mipmaps, mesh LODs, audio limits.
+- Pack 4 — GDScript Hot-Loop Opt: static typing, @onready, distance_squared_to, culling.
+- Pack 5 — Shader PSO & Lighting: PSO warmup pass, shadow cascades, baked lightmaps.
+- Pack 6 — Async Load & Pooling: load_threaded_request, object pools, 20-cycle soak test.
+- Pack 7 — Physics & Interpolation: max_physics_steps, primitive shapes, Jolt, interpolation.
+- Pack 8 — ADB, Perfetto & Thermal: dumpsys gfxinfo, RenderDoc, scaling_3d_scale, 60 FPS cap.
+- Pack 9 — Headless & Vault CI: --headless leak gate, asset linter, device perf logs.
+- Pack 10 — Gallery, Decoder & Index: 4 workflows, 22-row decoder, 4 agent prompts, 8 golden rules.
+
+Fit — frame budgets / thermal for the room; lower priority, the room is a lightweight 2D scene:
+
+- The room is a 2D scene at 30 FPS: `godot_room/project.godot:18` (main scene `res://rooms/cozy_study_2d.tscn`), `:22` (`run/max_fps=30`), `:40–42` (`gl_compatibility` renderer), 1280×720 viewport.
+- Thermal stepdown already exists in code: `app/src/main/kotlin/com/sovereign/storyweaver/godot/ThermalPolicy.kt:12–14` (MODERATE+ → 15 FPS cap, weather particles off; otherwise room default 30 FPS), `:23` / `:25` / `:27` (`STATUS_MODERATE=2`, `DEFAULT_FPS_CAP=30`, `THROTTLED_FPS_CAP=15`), `evaluate()` at `:30–40`.
+- Godot pinned 4.7.2.stable with measured 16 KB alignment: `app/build.gradle.kts:150`, pin rationale at `:140–148`.
+- The blueprint names this book in its reference map: `docs/ARCHITECTURE_BLUEPRINT.md:102–103` ("Existing Reusable Packs").
+- No profiling / frame-budget CI exists in the repo: `.github/workflows/ci.yml:26–61` runs only the secret-scan grep + schema/manifest validation — no unit-test job, no APK build, no perf gate. (README overstates the CI gates; that is the audit's flag 2, not this book.)
+
+Corrections — drift note (verified, not a book error): no Drive book mentions Godot 4.7.2 (audit's Drive fullText search for "4.7.2" returned zero files), so version specifics in this book are unverified against 4.7.2. WO-002 measured the 4.7.2 AAR directly (`app/build.gradle.kts:140–148`) — trust the measurement, not the book, on 4.7.2-specific embedding detail.
+
+Decisions for Glenn: none specific to this set.
+
+---
+
