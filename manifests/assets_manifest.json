@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "project": "SovereignStoryWeaver",
+  "notes": "Procedural fallback assets and studio master assets share identical relative filenames.",
+  "ambience": {
+    "cozy_hearth_fireplace": {
+      "file": "audio/ambience/cozy_hearth_fireplace.ogg",
+      "lufs": -28.0,
+      "loop_ms": 24000,
+      "fallback": "procedural_pink_crackle",
+      "sha256": "PENDING_PHASE1_ASSET"
+    },
+    "rain_on_window_night": {
+      "file": "audio/ambience/rain_on_window_night.ogg",
+      "lufs": -28.0,
+      "loop_ms": 24000,
+      "fallback": "procedural_rain_bed",
+      "sha256": "PENDING_PHASE1_ASSET"
+    },
+    "quiet_library_roomtone": {
+      "file": "audio/ambience/quiet_library_roomtone.ogg",
+      "lufs": -30.0,
+      "loop_ms": 20000,
+      "fallback": "procedural_warm_roomtone",
+      "sha256": "PENDING_PHASE1_ASSET"
+    },
+    "starship_bridge_hum": {
+      "file": "audio/ambience/starship_bridge_hum.ogg",
+      "lufs": -29.0,
+      "loop_ms": 24000,
+      "fallback": "procedural_low_drone",
+      "sha256": "PENDING_PHASE1_ASSET"
+    }
+  },
+  "sfx": {
+    "page_turn_soft": {
+      "file": "audio/sfx/page_turn_soft.ogg",
+      "lufs": -24.0,
+      "duration_ms": 420,
+      "category": "ui",
+      "sha256": "PENDING_PHASE1_ASSET"
+    },
+    "heavy_wood_door_creak": {
+      "file": "audio/sfx/heavy_wood_door_creak.ogg",
+      "lufs": -22.0,
+      "duration_ms": 1800,
+      "category": "scene",
+      "sha256": "PENDING_PHASE1_ASSET"
+    },
+    "distant_thunder_roll": {
+      "file": "audio/sfx/distant_thunder_roll.ogg",
+      "lufs": -22.0,
+      "duration_ms": 3200,
+      "category": "startle_clamped_in_night_mode",
+      "sha256": "PENDING_PHASE1_ASSET"
+    }
+  },
+  "room_presets": {
+    "cozy_hearth": {
+      "scene": "res://rooms/cozy_study_2d.tscn",
+      "light_hex": "#ffcf87",
+      "energy": 1.15,
+      "weather": "clear",
+      "default_ambience": "cozy_hearth_fireplace"
+    },
+    "storm_candle": {
+      "scene": "res://rooms/cozy_study_2d.tscn",
+      "light_hex": "#8ecae6",
+      "energy": 0.85,
+      "weather": "rain",
+      "default_ambience": "rain_on_window_night"
+    },
+    "sci_fi_deck": {
+      "scene": "res://rooms/cozy_study_2d.tscn",
+      "light_hex": "#67e8f9",
+      "energy": 0.95,
+      "weather": "stars",
+      "default_ambience": "starship_bridge_hum"
+    }
+  }
+}

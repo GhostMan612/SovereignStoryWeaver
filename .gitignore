@@ -1,0 +1,35 @@
+# Android & Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+
+# Godot 4
+godot_room/.godot/
+godot_room/export_presets.cfg
+godot_room/build/
+
+# Python Proxy
+proxy/.venv/
+proxy/__pycache__/
+*.pyc
+.env
+.env.*
+
+# Local caches & heavy models
+*.gguf
+*.bin
+*.ogg.tmp
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

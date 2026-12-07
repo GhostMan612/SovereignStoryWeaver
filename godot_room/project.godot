@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+config/name="SovereignStoryWeaverRoom"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+run/max_fps=30
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

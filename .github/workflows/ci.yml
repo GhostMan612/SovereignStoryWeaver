@@ -1,0 +1,33 @@
+name: SovereignStoryWeaver CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zero-Key APK Secret Scan
+        run: |
+          if grep -rnE "sk-[A-Za-z0-9]{20,}|xi-api-key|AIza[0-9A-Za-z\-_]{35}" app/ godot_room/; then
+            echo "ERROR: Hardcoded API key detected in client source!"
+            exit 1
+          fi
+
+      - name: Validate SQLite Schemas & JSON Manifests
+        run: |
+          python3 - << 'EOF'
+          import json, sqlite3
+          for mf in ["manifests/assets_manifest.json", "manifests/voice_profiles.json"]:
+              with open(mf) as f: json.load(f)
+          for sql in ["schema/book_content_v1.sql", "schema/user_state_v1.sql"]:
+              conn = sqlite3.connect(":memory:")
+              with open(sql) as f: conn.executescript(f.read())
+              conn.close()
+          print("All schemas and manifests valid.")
+          EOF
