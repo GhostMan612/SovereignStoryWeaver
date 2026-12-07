@@ -13,6 +13,7 @@ import os
 import re
 import struct
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Iterator, Protocol
 
@@ -33,6 +34,11 @@ logger = logging.getLogger("storyweaver.proxy")
 REFUSAL_TEXT = "That hasn't come up yet in what we've read so far."
 MAX_EXCERPT_CHARS = 10_000  # ~2,500 tokens at ~4 chars/token
 SAMPLE_RATE = 24_000
+# m-07: the narration cache is bounded by count AND total bytes (LRU eviction).
+# Each entry is already capped at ~2 min of audio on store (~6 MB); these caps
+# bound how many such entries one process can hold.
+MAX_NARRATION_CACHE_ENTRIES = 128
+MAX_NARRATION_CACHE_BYTES = 64 * 1024 * 1024
 
 
 def log_event(event: str, uid: str, **fields) -> None:
@@ -212,7 +218,7 @@ def create_app(
     store = EntitlementStore(clock=clock, narration_cap_s=narration_cap_s, qa_cap=qa_cap)
     adapter = build_tts_adapter(tts_adapter)
     voice_ids = load_voice_profile_ids(voice_profiles_path)
-    narration_cache: dict[str, bytes] = {}
+    narration_cache: OrderedDict[str, bytes] = OrderedDict()
 
     app = FastAPI(title="SovereignStoryWeaver Proxy", version="0.2.0")
     app.state.entitlements = store
@@ -229,6 +235,9 @@ def create_app(
         logger.info("narrate_check char_count=%d hash=%s", len(req.text), text_hash)
         if not req.voice_profile_id:
             raise HTTPException(status_code=400, detail="Missing voice_profile_id")
+        # m-14: validate against the same allowlist /v1/narrate/stream uses.
+        if req.voice_profile_id not in voice_ids:
+            raise HTTPException(status_code=400, detail={"error": "unknown_voice"})
         return {"accepted": True, "char_count": len(req.text), "voice_profile_id": req.voice_profile_id}
 
     @app.get("/v1/entitlement")
@@ -246,8 +255,13 @@ def create_app(
         if tier == TIER_FREE:
             log_event("narrate_reject_free", req.uid, char_count=len(req.text), tier=tier)
             raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
-        before = store.snapshot(req.uid)
-        if before["narration_quota_state"] == QUOTA_EXCEEDED:
+        # m-08: reserve the estimated seconds atomically under the lock BEFORE
+        # generation. The old check-then-charge let parallel requests each see
+        # quota OK and all charge afterwards, overshooting the daily cap.
+        # Charging stays estimate-based (as before); only the race is closed.
+        est_seconds = max(1.0, len(req.text) / 15.0)
+        reserved = store.try_charge_narration(req.uid, est_seconds)
+        if reserved is None:
             log_event("narrate_reject_quota", req.uid, char_count=len(req.text), tier=tier, quota_state=QUOTA_EXCEEDED)
             return JSONResponse(
                 status_code=429,
@@ -260,20 +274,27 @@ def create_app(
         started = time.monotonic()
         cache_hit = cache_key in narration_cache
         if cache_hit:
+            narration_cache.move_to_end(cache_key)
             pcm = narration_cache[cache_key]
         else:
             try:
                 pcm = b"".join(adapter.stream_pcm(req.text, req.voice_profile_id, req.style))
             except RuntimeError:
+                # Upstream failed after reservation: refund, so a 503 costs nothing.
+                store.refund_narration(req.uid, est_seconds)
                 log_event("narrate_upstream_error", req.uid, char_count=len(req.text), tier=tier)
                 raise HTTPException(status_code=503, detail={"error": "upstream_unavailable"})
             if len(pcm) <= 6_000_000:  # bound cache growth (~2 min of audio)
                 narration_cache[cache_key] = pcm
+                # m-07: LRU eviction by count and total bytes.
+                while (
+                    len(narration_cache) > MAX_NARRATION_CACHE_ENTRIES
+                    or sum(len(v) for v in narration_cache.values()) > MAX_NARRATION_CACHE_BYTES
+                ):
+                    narration_cache.popitem(last=False)
         ttfb_ms = int((time.monotonic() - started) * 1000)
 
-        # Charge estimated narration seconds (~15 chars/sec of speech).
-        est_seconds = max(1.0, len(req.text) / 15.0)
-        after = store.charge_narration(req.uid, est_seconds)
+        after = store.snapshot(req.uid)
         log_event(
             "narrate",
             req.uid,
@@ -320,6 +341,27 @@ def create_app(
         if tier == TIER_FREE:
             log_event("qa_reject_free", req.uid, char_count=len(req.question), tier=tier)
             raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
+        started = time.monotonic()
+        spoken_text, cited_orders = _extractive_answer(req.question, req.excerpts)
+        # m-09: a refusal costs no turn. Charge only when the mock actually
+        # answers; the old order charged before computing the answer.
+        if spoken_text == REFUSAL_TEXT:
+            snap = store.snapshot(req.uid)
+            log_event(
+                "qa",
+                req.uid,
+                char_count=len(req.question),
+                voice_tier=tier,
+                ttfb_ms=int((time.monotonic() - started) * 1000),
+                cache_hit="false",
+                quota_state=snap["qa_quota_state"],
+            )
+            return {
+                "spoken_text": spoken_text,
+                "cited_orders": cited_orders,
+                "tier": tier,
+                "qa_quota_state": snap["qa_quota_state"],
+            }
         charged = store.try_charge_qa(req.uid)
         if charged is None:
             log_event("qa_reject_quota", req.uid, char_count=len(req.question), tier=tier, quota_state=QUOTA_EXCEEDED)
@@ -327,8 +369,6 @@ def create_app(
                 status_code=429,
                 content={"error": "quota_exceeded", "quota_state": QUOTA_EXCEEDED, "tier": tier},
             )
-        started = time.monotonic()
-        spoken_text, cited_orders = _extractive_answer(req.question, req.excerpts)
         ttfb_ms = int((time.monotonic() - started) * 1000)
         log_event(
             "qa",

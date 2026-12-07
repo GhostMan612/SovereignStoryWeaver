@@ -316,3 +316,97 @@ def test_qa_daily_cap(clock):
     r = client.post("/v1/qa", json=payload)
     assert r.status_code == 429
     assert r.json()["quota_state"] == "EXCEEDED"
+
+
+def test_qa_refusal_costs_no_turn(client):
+    # m-09: the mock refused, so no Q&A turn is spent.
+    entitlement(client)
+    refused = client.post(
+        "/v1/qa",
+        json={
+            "uid": "user-1",
+            "question": "What is the emberglass key?",
+            "excerpts": [{"text": "Elena lit the lamp.", "start_order": 0, "end_order": 1}],
+            "cursor_order": 1,
+        },
+    )
+    assert refused.status_code == 200
+    assert refused.json()["spoken_text"] == "That hasn't come up yet in what we've read so far."
+    assert entitlement(client)["qa_turns_used_today"] == 0
+    # A real answer still costs exactly one turn.
+    answered = client.post(
+        "/v1/qa",
+        json={
+            "uid": "user-1",
+            "question": "Who lit the lamp?",
+            "excerpts": [{"text": "Elena lit the lamp.", "start_order": 0, "end_order": 1}],
+            "cursor_order": 1,
+        },
+    )
+    assert answered.status_code == 200
+    assert entitlement(client)["qa_turns_used_today"] == 1
+
+
+def test_preview_check_validates_voice_allowlist(client):
+    # m-14: preview-check must apply the same voice allowlist as stream.
+    bad = client.post(
+        "/v1/narrate/preview-check",
+        json={"voice_profile_id": "nope_voice", "text": "Hello."},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["error"] == "unknown_voice"
+    good = client.post(
+        "/v1/narrate/preview-check",
+        json={"voice_profile_id": "narrator_warm_baritone", "text": "Hello."},
+    )
+    assert good.status_code == 200
+    assert good.json()["accepted"] is True
+
+
+def test_narration_reservation_never_overshoots_cap(clock):
+    # m-08: atomic reservation — concurrent requests can never push usage
+    # past the cap. Ten threads each reserving 2 s against a 10 s cap:
+    # at most five succeed and total usage stays <= 10 s.
+    import threading
+
+    from app.entitlements import EntitlementStore
+
+    store = EntitlementStore(clock=clock, narration_cap_s=10.0)
+    results = []
+
+    def reserve():
+        results.append(store.try_charge_narration("user-1", 2.0) is not None)
+
+    threads = [threading.Thread(target=reserve) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(results) == 5
+    assert store.snapshot("user-1")["narration_seconds_used_today"] == 10.0
+    assert store.try_charge_narration("user-1", 0.5) is None
+
+
+def test_narration_cache_evicts_lru(clock):
+    # m-07: the cache is bounded (128 entries) — after 130 distinct texts
+    # the earliest entry is evicted while the latest is still a hit.
+    big_cap = TestClient(create_app(clock=clock, narration_cap_s=100_000.0))
+    entitlement(big_cap)
+
+    def narrate(i):
+        # One-word texts: the mock generates ~0.38 s of audio per word, so
+        # single-word probes keep this test fast while still filling the cache.
+        return big_cap.post(
+            "/v1/narrate/stream",
+            json={
+                "uid": "user-1",
+                "text": f"probe{i}",
+                "voice_profile_id": "narrator_warm_baritone",
+            },
+        )
+
+    for i in range(130):
+        assert narrate(i).status_code == 200
+    # Earliest entry evicted (miss); latest entry still cached (hit).
+    assert narrate(0).headers["X-Cache-Hit"] == "false"
+    assert narrate(129).headers["X-Cache-Hit"] == "true"

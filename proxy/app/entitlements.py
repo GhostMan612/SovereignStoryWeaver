@@ -145,6 +145,29 @@ class EntitlementStore:
             )
             return self._snapshot_locked(key, rec)
 
+    def try_charge_narration(self, uid: str, seconds: float) -> dict | None:
+        """Atomically reserve narration seconds if the reservation stays under
+        the daily cap; None when it would exceed the cap (m-08: the old
+        check-then-charge let parallel requests overshoot)."""
+        with self._lock:
+            key, rec = self._record(uid)
+            today = self._today(self._clock())
+            used = float(rec.narration_seconds_by_day.get(today, 0.0))
+            if used + float(seconds) > self.narration_cap_s:
+                return None
+            rec.narration_seconds_by_day[today] = used + float(seconds)
+            return self._snapshot_locked(key, rec)
+
+    def refund_narration(self, uid: str, seconds: float) -> dict:
+        """Return previously reserved narration seconds (e.g. the upstream
+        failed after reservation, so no audio was delivered). Floors at zero."""
+        with self._lock:
+            key, rec = self._record(uid)
+            today = self._today(self._clock())
+            used = float(rec.narration_seconds_by_day.get(today, 0.0))
+            rec.narration_seconds_by_day[today] = max(0.0, used - float(seconds))
+            return self._snapshot_locked(key, rec)
+
     def try_charge_qa(self, uid: str) -> dict | None:
         """Charge one Q&A turn if under cap; None when the cap is exhausted."""
         with self._lock:
