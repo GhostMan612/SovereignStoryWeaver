@@ -46,6 +46,11 @@ class ThreeBusMixerCore {
     var nightMode: Boolean = false
         private set
 
+    /** Q&A turn duck (WO-006): −18 dB on the ambience bed while listening/thinking/speaking. */
+    @Volatile
+    var qaDuckFactor: Float = 1.0f
+        private set
+
     /** Smoothed voice RMS 0..1, updated per rendered block. */
     @Volatile
     var voiceRms: Float = 0f
@@ -101,6 +106,11 @@ class ThreeBusMixerCore {
     }
 
     @Synchronized
+    fun setQaDuckFactor(factor: Float) {
+        qaDuckFactor = factor.coerceIn(0f, 1f)
+    }
+
+    @Synchronized
     fun setAmbienceBed(tag: String, crossfadeMs: Int = 3500) {
         if (tag == currentTag && fadeFrom == null) return
         val previous = currentAmb
@@ -150,7 +160,7 @@ class ThreeBusMixerCore {
         updateMasterGain()
 
         val out = ShortArray(BLOCK_SAMPLES)
-        val ambGain = ambienceGain * duckGain * focusDuckFactor
+        val ambGain = ambienceGain * duckGain * focusDuckFactor * qaDuckFactor
         for (i in 0 until BLOCK_SAMPLES) {
             val mixed = (voiceBuf[i] * voiceGain +
                 ambBuf[i] * ambGain +

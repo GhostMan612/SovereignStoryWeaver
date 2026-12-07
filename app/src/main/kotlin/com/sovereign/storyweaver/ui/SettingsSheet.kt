@@ -60,7 +60,12 @@ fun RoomSettingsSheet(
     onAmbienceGainChange: (Float) -> Unit = {},
     onSfxGainChange: (Float) -> Unit = {},
     onVoiceOnlyChange: (Boolean) -> Unit = {},
-    onNightModeChange: (Boolean) -> Unit = {}
+    onNightModeChange: (Boolean) -> Unit = {},
+    trialTierLabel: String = "Free Reader",
+    trialDaysRemaining: Int = 0,
+    showDebugTrialToggle: Boolean = false,
+    simulatedTrialActive: Boolean = false,
+    onSimulatedTrialChange: (Boolean) -> Unit = {}
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -129,6 +134,43 @@ fun RoomSettingsSheet(
                     }
                 }
             }
+            HorizontalDivider()
+
+            Text("Account / Trial", style = MaterialTheme.typography.titleSmall)
+            Text(
+                when {
+                    trialTierLabel == "TRIAL_ACTIVE" ->
+                        "10-Day Trial — $trialDaysRemaining days left"
+                    trialTierLabel == "PREMIUM_ACTIVE" -> "Premium"
+                    trialTierLabel == "GRACE_PERIOD" -> "Premium (grace period)"
+                    else -> "Free Reader"
+                },
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                "On Free Reader the onscreen reader, bookmarks, notes and room stay fully unlocked.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (showDebugTrialToggle) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Simulate trial (debug)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "On = Trial Active, off = Expired revert to Free.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(
+                        checked = simulatedTrialActive,
+                        onCheckedChange = onSimulatedTrialChange
+                    )
+                }
+            }
+
             HorizontalDivider()
 
             Text("Audio mixer", style = MaterialTheme.typography.titleSmall)

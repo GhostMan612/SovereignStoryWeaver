@@ -19,6 +19,11 @@ jobs:
             exit 1
           fi
 
+      - name: Proxy Test Suite (pytest)
+        run: |
+          python3 -m pip install -q -r proxy/requirements.txt
+          python3 -m pytest proxy/tests/ -q
+
       - name: Validate SQLite Schemas & JSON Manifests
         run: |
           python3 - << 'EOF'

@@ -15,6 +15,9 @@ android {
         versionCode = 1
         versionName = "0.1.0-phase0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // WO-006: debug/local-dev proxy endpoint (adb reverse tcp:8080). The
+        // client refuses non-loopback http at runtime (TLS-only rule).
+        buildConfigField("String", "PROXY_BASE_URL", "\"http://127.0.0.1:8080\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -24,7 +27,13 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // WO-006: release proxy endpoint MUST be https (loopback http is
+            // debug-only via adb reverse). Placeholder until a real domain exists.
+            buildConfigField("String", "PROXY_BASE_URL", "\"https://proxy.sovereignstoryweaver.invalid\"")
         }
+    }
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

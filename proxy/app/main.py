@@ -1,30 +1,352 @@
-"""Thin metered proxy skeleton for SovereignStoryWeaver (zero keys in Android APK)."""
+"""Thin metered proxy for SovereignStoryWeaver (WO-006).
+
+Zero keys in the Android APK: all premium TTS/Q&A entitlement decisions live
+here. Privacy invariant: logs carry only uid_hash, char_count, voice_tier,
+ttfb_ms and cache_hit — never book text, titles, or Q&A transcripts.
+"""
 
 import hashlib
+import json
 import logging
-from fastapi import FastAPI, HTTPException
+import math
+import os
+import re
+import struct
+import time
+from pathlib import Path
+from typing import Iterator, Protocol
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .entitlements import (
+    QUOTA_EXCEEDED,
+    TIER_FREE,
+    EntitlementStore,
+    quota_state,
+    uid_hash,
+)
+
 logger = logging.getLogger("storyweaver.proxy")
-app = FastAPI(title="SovereignStoryWeaver Proxy", version="0.1.0")
+
+REFUSAL_TEXT = "That hasn't come up yet in what we've read so far."
+MAX_EXCERPT_CHARS = 10_000  # ~2,500 tokens at ~4 chars/token
+SAMPLE_RATE = 24_000
 
 
-class NarrateRequest(BaseModel):
+def log_event(event: str, uid: str, **fields) -> None:
+    """Redacted structured log line: only allow-listed, non-content fields."""
+    allowed = {"char_count", "voice_tier", "ttfb_ms", "cache_hit", "quota_state", "tier"}
+    safe = {k: v for k, v in fields.items() if k in allowed}
+    rendered = " ".join(f"{k}={v}" for k, v in sorted(safe.items()))
+    logger.info("%s uid_hash=%s %s", event, uid_hash(uid), rendered)
+
+
+# ---------------------------------------------------------------------------
+# Voice profiles (provider-agnostic ids; concrete vendor ids never leave here)
+# ---------------------------------------------------------------------------
+
+_FALLBACK_VOICES = {
+    "narrator_warm_baritone",
+    "narrator_clear_alto",
+    "cast_expressive_tenor",
+    "cast_crisp_soprano",
+}
+
+
+def load_voice_profile_ids(explicit_path: str | None = None) -> set[str]:
+    candidates = []
+    if explicit_path:
+        candidates.append(Path(explicit_path))
+    env_path = os.environ.get("STORYWEAVER_VOICE_PROFILES")
+    if env_path:
+        candidates.append(Path(env_path))
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates.append(repo_root / "manifests" / "voice_profiles.json")
+    candidates.append(Path("manifests") / "voice_profiles.json")
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            ids = {
+                p["voice_profile_id"]
+                for p in data.get("profiles", [])
+                if isinstance(p, dict) and p.get("voice_profile_id")
+            }
+            if ids:
+                return ids
+        except Exception:
+            continue
+    return set(_FALLBACK_VOICES)
+
+
+# ---------------------------------------------------------------------------
+# Swappable upstream TTS adapters
+# ---------------------------------------------------------------------------
+
+
+class UpstreamTtsAdapter(Protocol):
+    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
+        """Yield 24 kHz mono PCM16LE chunks for one narration sentence."""
+        ...
+
+
+class LocalMockTtsAdapter:
+    """Deterministic zero-key speech-envelope PCM (mirrors the Android
+    FakeSineNarrationEngine envelope) for CI/local development."""
+
+    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
+        words = max(1, len(text.split()))
+        total_ms = int(words * 380)
+        total_samples = max(1, total_ms * SAMPLE_RATE // 1000)
+        block = bytearray()
+        for i in range(total_samples):
+            t = i / SAMPLE_RATE
+            progress = i / total_samples
+            syllable = abs(math.sin(2 * math.pi * 2.2 * t)) ** 0.7
+            fade = min(1.0, progress / 0.04, (1.0 - progress) / 0.06)
+            fade = max(0.0, min(1.0, fade))
+            carrier = (
+                math.sin(2 * math.pi * 150 * t) * 0.62
+                + math.sin(2 * math.pi * 300 * t + 0.7) * 0.22
+                + math.sin(2 * math.pi * 450 * t + 1.9) * 0.08
+            )
+            value = carrier * syllable * fade * 0.85
+            block += struct.pack("<h", int(max(-1.0, min(1.0, value)) * 32767))
+            if len(block) >= 8192:
+                yield bytes(block)
+                block = bytearray()
+        if block:
+            yield bytes(block)
+
+
+class EnvCloudTtsAdapter:
+    """Cloud adapter seam: configured purely by env, never by client keys.
+    Ships unconfigured (503) until a real upstream URL + vendor SDK land."""
+
+    def __init__(self, upstream_url: str | None = None):
+        self.upstream_url = upstream_url or os.environ.get("STORYWEAVER_TTS_UPSTREAM_URL", "")
+
+    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
+        if not self.upstream_url:
+            raise RuntimeError("cloud TTS upstream not configured")
+        raise RuntimeError("cloud TTS adapter not implemented in this build")
+
+
+def build_tts_adapter(explicit=None) -> UpstreamTtsAdapter:
+    if explicit is not None:
+        return explicit
+    if os.environ.get("STORYWEAVER_TTS_ADAPTER", "local-mock").lower() == "cloud":
+        return EnvCloudTtsAdapter()
+    return LocalMockTtsAdapter()
+
+
+# ---------------------------------------------------------------------------
+# Request schemas
+# ---------------------------------------------------------------------------
+
+
+class NarratePreviewRequest(BaseModel):
     voice_profile_id: str = Field(..., max_length=64)
     style: str = Field(default="CALM", max_length=32)
     text: str = Field(..., min_length=1, max_length=600)
 
 
-@app.get("/v1/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "storyweaver-proxy"}
+class NarrateStreamRequest(BaseModel):
+    uid: str = Field(..., min_length=1, max_length=128)
+    text: str = Field(..., min_length=1, max_length=2000)
+    voice_profile_id: str = Field(..., min_length=1, max_length=64)
+    style: str = Field(default="CALM", max_length=32)
 
 
-@app.post("/v1/narrate/preview-check")
-async def narrate_preview_check(req: NarrateRequest) -> dict[str, object]:
-    # Privacy invariant: never log req.text
-    text_hash = hashlib.sha256(req.text.encode("utf-8")).hexdigest()[:12]
-    logger.info("narrate_check char_count=%d hash=%s", len(req.text), text_hash)
-    if not req.voice_profile_id:
-        raise HTTPException(status_code=400, detail="Missing voice_profile_id")
-    return {"accepted": True, "char_count": len(req.text), "voice_profile_id": req.voice_profile_id}
+class QaExcerpt(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    start_order: int = Field(..., ge=0)
+    end_order: int = Field(..., ge=0)
+
+
+class QaRequest(BaseModel):
+    uid: str = Field(..., min_length=1, max_length=128)
+    question: str = Field(..., min_length=1, max_length=500)
+    excerpts: list[QaExcerpt] = Field(default_factory=list, max_length=40)
+    cursor_order: int = Field(default=0, ge=0)
+
+
+class RtdnWebhook(BaseModel):
+    message_id: str = Field(..., min_length=1, max_length=256)
+    uid: str = Field(..., min_length=1, max_length=128)
+    event: str = Field(..., min_length=1, max_length=64)
+
+
+def _extractive_answer(question: str, excerpts: list[QaExcerpt]) -> tuple[str, list[int]]:
+    """Closed-world mock QA: answer only from client-supplied excerpts."""
+    q_words = {w for w in re.findall(r"[a-z0-9']+", question.lower()) if len(w) > 3}
+    best_score = 0
+    best_sentence = None
+    best_order = None
+    for excerpt in excerpts:
+        for sentence in re.split(r"(?<=[.!?])\s+", excerpt.text):
+            lowered = sentence.lower()
+            score = sum(1 for w in q_words if w in lowered)
+            if score > best_score:
+                best_score = score
+                best_sentence = sentence.strip()
+                best_order = excerpt.end_order
+    if best_sentence is None or best_score == 0:
+        return REFUSAL_TEXT, []
+    return best_sentence, [best_order]
+
+
+# ---------------------------------------------------------------------------
+# App factory
+# ---------------------------------------------------------------------------
+
+
+def create_app(
+    clock=None,
+    narration_cap_s: float = 3600.0,
+    qa_cap: int = 25,
+    tts_adapter=None,
+    voice_profiles_path: str | None = None,
+) -> FastAPI:
+    store = EntitlementStore(clock=clock, narration_cap_s=narration_cap_s, qa_cap=qa_cap)
+    adapter = build_tts_adapter(tts_adapter)
+    voice_ids = load_voice_profile_ids(voice_profiles_path)
+    narration_cache: dict[str, bytes] = {}
+
+    app = FastAPI(title="SovereignStoryWeaver Proxy", version="0.2.0")
+    app.state.entitlements = store
+    app.state.tts_adapter = adapter
+
+    @app.get("/v1/health")
+    async def health() -> dict:
+        return {"status": "ok", "service": "storyweaver-proxy"}
+
+    @app.post("/v1/narrate/preview-check")
+    async def narrate_preview_check(req: NarratePreviewRequest) -> dict:
+        # Privacy invariant: never log req.text (hash + length only).
+        text_hash = hashlib.sha256(req.text.encode("utf-8")).hexdigest()[:12]
+        logger.info("narrate_check char_count=%d hash=%s", len(req.text), text_hash)
+        if not req.voice_profile_id:
+            raise HTTPException(status_code=400, detail="Missing voice_profile_id")
+        return {"accepted": True, "char_count": len(req.text), "voice_profile_id": req.voice_profile_id}
+
+    @app.get("/v1/entitlement")
+    async def entitlement(uid: str) -> dict:
+        snap = store.snapshot(uid)
+        log_event("entitlement", uid, tier=snap["tier"])
+        return snap
+
+    @app.post("/v1/narrate/stream")
+    async def narrate_stream(req: NarrateStreamRequest):
+        if req.voice_profile_id not in voice_ids:
+            log_event("narrate_reject_unknown_voice", req.uid, char_count=len(req.text))
+            raise HTTPException(status_code=400, detail={"error": "unknown_voice"})
+        tier = store.effective_tier(req.uid)
+        if tier == TIER_FREE:
+            log_event("narrate_reject_free", req.uid, char_count=len(req.text), tier=tier)
+            raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
+        before = store.snapshot(req.uid)
+        if before["narration_quota_state"] == QUOTA_EXCEEDED:
+            log_event("narrate_reject_quota", req.uid, char_count=len(req.text), tier=tier, quota_state=QUOTA_EXCEEDED)
+            return JSONResponse(
+                status_code=429,
+                content={"error": "quota_exceeded", "quota_state": QUOTA_EXCEEDED, "tier": tier},
+            )
+
+        cache_key = hashlib.sha256(
+            f"{req.voice_profile_id}|{req.style}|{req.text}".encode("utf-8")
+        ).hexdigest()
+        started = time.monotonic()
+        cache_hit = cache_key in narration_cache
+        if cache_hit:
+            pcm = narration_cache[cache_key]
+        else:
+            try:
+                pcm = b"".join(adapter.stream_pcm(req.text, req.voice_profile_id, req.style))
+            except RuntimeError:
+                log_event("narrate_upstream_error", req.uid, char_count=len(req.text), tier=tier)
+                raise HTTPException(status_code=503, detail={"error": "upstream_unavailable"})
+            if len(pcm) <= 6_000_000:  # bound cache growth (~2 min of audio)
+                narration_cache[cache_key] = pcm
+        ttfb_ms = int((time.monotonic() - started) * 1000)
+
+        # Charge estimated narration seconds (~15 chars/sec of speech).
+        est_seconds = max(1.0, len(req.text) / 15.0)
+        after = store.charge_narration(req.uid, est_seconds)
+        log_event(
+            "narrate",
+            req.uid,
+            char_count=len(req.text),
+            voice_tier=tier,
+            ttfb_ms=ttfb_ms,
+            cache_hit=str(cache_hit).lower(),
+            quota_state=after["narration_quota_state"],
+        )
+
+        def chunks() -> Iterator[bytes]:
+            for offset in range(0, len(pcm), 8192):
+                yield pcm[offset : offset + 8192]
+
+        return StreamingResponse(
+            chunks(),
+            media_type="audio/L16",
+            headers={
+                "X-Audio-Rate": str(SAMPLE_RATE),
+                "X-Cache-Hit": str(cache_hit).lower(),
+                "X-Voice-Tier": tier,
+                "X-Quota-State": after["narration_quota_state"],
+            },
+        )
+
+    @app.post("/v1/qa")
+    async def qa(req: QaRequest):
+        total_chars = sum(len(e.text) for e in req.excerpts)
+        if total_chars > MAX_EXCERPT_CHARS:
+            log_event("qa_reject_excerpt_cap", req.uid, char_count=len(req.question))
+            raise HTTPException(status_code=413, detail={"error": "excerpts_too_large"})
+        tier = store.effective_tier(req.uid)
+        if tier == TIER_FREE:
+            log_event("qa_reject_free", req.uid, char_count=len(req.question), tier=tier)
+            raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
+        charged = store.try_charge_qa(req.uid)
+        if charged is None:
+            log_event("qa_reject_quota", req.uid, char_count=len(req.question), tier=tier, quota_state=QUOTA_EXCEEDED)
+            return JSONResponse(
+                status_code=429,
+                content={"error": "quota_exceeded", "quota_state": QUOTA_EXCEEDED, "tier": tier},
+            )
+        started = time.monotonic()
+        spoken_text, cited_orders = _extractive_answer(req.question, req.excerpts)
+        ttfb_ms = int((time.monotonic() - started) * 1000)
+        log_event(
+            "qa",
+            req.uid,
+            char_count=len(req.question),
+            voice_tier=tier,
+            ttfb_ms=ttfb_ms,
+            cache_hit="false",
+            quota_state=charged["qa_quota_state"],
+        )
+        return {
+            "spoken_text": spoken_text,
+            "cited_orders": cited_orders,
+            "tier": tier,
+            "qa_quota_state": charged["qa_quota_state"],
+        }
+
+    @app.post("/v1/webhooks/play-rtdn")
+    async def play_rtdn(req: RtdnWebhook):
+        applied, snap = store.apply_rtdn(req.uid, req.message_id, req.event)
+        log_event(
+            "rtdn",
+            req.uid,
+            tier=snap["tier"],
+            quota_state="duplicate" if not applied else "applied",
+        )
+        return {"applied": applied, "duplicate": not applied, "tier": snap["tier"]}
+
+    return app
+
+
+app = create_app()

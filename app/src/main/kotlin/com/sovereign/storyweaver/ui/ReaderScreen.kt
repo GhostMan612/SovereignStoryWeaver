@@ -72,7 +72,8 @@ fun ReaderScreen(
     onOpenLibrary: () -> Unit = {},
     isPlaying: Boolean = false,
     playingOrder: Int = -1,
-    onPlayPause: () -> Unit = {}
+    onPlayPause: () -> Unit = {},
+    onAskTextChange: (String) -> Unit = {}
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -196,7 +197,8 @@ fun ReaderScreen(
                     onOpenSettings = onOpenSettings,
                     onOpenLibrary = onOpenLibrary,
                     isPlaying = isPlaying,
-                    onPlayPause = onPlayPause
+                    onPlayPause = onPlayPause,
+                    onAskTextChange = onAskTextChange
                 )
             }
         }
@@ -212,7 +214,8 @@ private fun SpoilerSafeSearchBar(
     onOpenSettings: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
     isPlaying: Boolean = false,
-    onPlayPause: () -> Unit = {}
+    onPlayPause: () -> Unit = {},
+    onAskTextChange: (String) -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RagChunkHit>>(emptyList()) }
@@ -239,7 +242,10 @@ private fun SpoilerSafeSearchBar(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { change ->
+                        query = change
+                        onAskTextChange(change)
+                    },
                     label = { Text("Ask (spoiler-safe)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)

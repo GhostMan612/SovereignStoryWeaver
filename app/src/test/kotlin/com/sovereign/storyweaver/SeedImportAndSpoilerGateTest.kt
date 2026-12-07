@@ -148,7 +148,14 @@ class SeedImportAndSpoilerGateTest {
         val hits = ragEngine.searchUpToCursor(bookId, "Clementine!!!", endOfChapter3)
         assertTrue(hits.isNotEmpty())
         // ...but nothing leaks at the chapter 1 cursor even with hostile punctuation.
-        assertTrue(ragEngine.searchUpToCursor(bookId, "\"Clementine\"; DROP TABLE books;--", endOfChapter1).isEmpty())
+        // (Queries are OR-ranked since WO-006, so benign tokens like "table" may
+        // legitimately hit pre-cursor chunks; the invariant is the SQL barrier:
+        // every hit ends at/before the cursor and no hit contains the twist.)
+        val hostileHits = ragEngine.searchUpToCursor(
+            bookId, "\"Clementine\"; DROP TABLE books;--", endOfChapter1
+        )
+        assertTrue(hostileHits.all { it.endOrder <= endOfChapter1 })
+        assertTrue(hostileHits.none { it.text.contains("Clementine", ignoreCase = true) })
 
         // Injection attempts left schema and data intact.
         assertEquals(60, bookDb.sentences(bookId).size)

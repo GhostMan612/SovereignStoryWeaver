@@ -24,11 +24,19 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.sovereign.storyweaver.BuildConfig
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.CompanionVisualState
+import com.sovereign.storyweaver.domain.DeliveryStyle
 import com.sovereign.storyweaver.domain.DirectedSentence
+import com.sovereign.storyweaver.domain.NarrationEngine
 import com.sovereign.storyweaver.domain.ReadingProgress
+import com.sovereign.storyweaver.domain.VoiceEvent
+import com.sovereign.storyweaver.network.InstallUid
+import com.sovereign.storyweaver.network.ProxyClient
+import com.sovereign.storyweaver.network.ProxyEntitlementProvider
+import com.sovereign.storyweaver.network.ProxyNarrationEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +45,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -56,9 +66,14 @@ class StoryPlaybackService : MediaSessionService() {
     private lateinit var databases: StoryWeaverDatabases
     private lateinit var mixer: ThreeBusAudioMixer
     private lateinit var ttsEngine: AndroidLocalTtsNarrationEngine
+    private lateinit var narrationEngine: NarrationEngine
+    private lateinit var entitlementProvider: ProxyEntitlementProvider
     private lateinit var prefetchQueue: PrefetchNarrationQueue
     private lateinit var director: RuleBasedMoodDirector
     private lateinit var audioManager: AudioManager
+
+    /** Serializes pause/speak/resume control paths (Q&A speak vs narration). */
+    private val controlMutex = Mutex()
 
     private lateinit var player: MixerPlayer
     private lateinit var session: MediaSession
@@ -131,7 +146,20 @@ class StoryPlaybackService : MediaSessionService() {
 
         mixer = ThreeBusAudioMixer()
         ttsEngine = AndroidLocalTtsNarrationEngine(applicationContext, ttsTempDir)
-        prefetchQueue = PrefetchNarrationQueue(ttsEngine, scope)
+        val installUid = InstallUid.get(applicationContext)
+        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL)
+        entitlementProvider = ProxyEntitlementProvider(
+            client = proxyClient,
+            userStateDb = databases.userStateDatabase,
+            uidProvider = { installUid }
+        )
+        narrationEngine = ProxyNarrationEngine(
+            client = proxyClient,
+            entitlement = entitlementProvider,
+            uidProvider = { installUid },
+            fallback = ttsEngine
+        )
+        prefetchQueue = PrefetchNarrationQueue(narrationEngine, scope)
         director = RuleBasedMoodDirector(databases.bookContentDatabase)
 
         player = MixerPlayer(Looper.getMainLooper())
@@ -173,6 +201,23 @@ class StoryPlaybackService : MediaSessionService() {
             ACTION_NEXT -> seekToIndex(currentIndex + 1, autoplay = PlaybackCoordinator.state.value.isPlaying)
             ACTION_PREV -> seekToIndex(currentIndex - 1, autoplay = PlaybackCoordinator.state.value.isPlaying)
             ACTION_REWIND_15 -> rewind15Seconds()
+            ACTION_RESUME -> resumePlayback()
+            ACTION_QA_BEGIN -> scope.launch {
+                controlMutex.withLock {
+                    pauseInternalLocked(fadeMs = 35)
+                    mixer.setQaDuckFactor(QA_DUCK_FACTOR)
+                }
+            }
+            ACTION_QA_END -> mixer.setQaDuckFactor(1f)
+            ACTION_SPEAK_TEXT -> {
+                val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+                val resumeAfter = intent.getBooleanExtra(EXTRA_RESUME_AFTER, false)
+                if (text.isNotBlank()) {
+                    scope.launch {
+                        controlMutex.withLock { speakTextLocked(text, resumeAfter) }
+                    }
+                }
+            }
             ACTION_SEEK_ORDER -> {
                 val order = intent.getIntExtra(EXTRA_START_ORDER, 0)
                 val idx = sentences.indexOfFirst { it.globalOrder >= order }
@@ -236,6 +281,7 @@ class StoryPlaybackService : MediaSessionService() {
         }
         val startIndex = sentences.indexOfFirst { it.globalOrder >= startOrder }
             .takeIf { it >= 0 } ?: 0
+        runCatching { entitlementProvider.refreshEntitlement() }
         if (autoplay) {
             startPlaybackFrom(startIndex)
         } else {
@@ -344,21 +390,29 @@ class StoryPlaybackService : MediaSessionService() {
     // ------------------------------------------------------------------
 
     private fun pausePlayback(fadeMs: Int) {
-        scope.launch {
-            playbackJob?.cancel()
-            playbackJob = null
-            runCatching { prefetchQueue.pauseFlush() }
-            mixer.pauseAll(fadeMs)
-            pausedAtElapsedMs = SystemClock.elapsedRealtime()
-            PlaybackCoordinator.publishState(
-                PlaybackCoordinator.state.value.copy(isPlaying = false)
-            )
-            PlaybackCoordinator.publishCompanion(CompanionVisualState.IDLE)
-            player.refreshState()
-        }
+        scope.launch { controlMutex.withLock { pauseInternalLocked(fadeMs) } }
+    }
+
+    /** Caller must hold [controlMutex] (or be the QA speak sequence). */
+    private suspend fun pauseInternalLocked(fadeMs: Int) {
+        playbackJob?.cancel()
+        playbackJob = null
+        runCatching { prefetchQueue.pauseFlush() }
+        mixer.pauseAll(fadeMs)
+        pausedAtElapsedMs = SystemClock.elapsedRealtime()
+        PlaybackCoordinator.publishState(
+            PlaybackCoordinator.state.value.copy(isPlaying = false)
+        )
+        PlaybackCoordinator.publishCompanion(CompanionVisualState.IDLE)
+        player.refreshState()
     }
 
     private fun resumePlayback() {
+        scope.launch { controlMutex.withLock { resumeInternalLocked() } }
+    }
+
+    /** Caller must hold [controlMutex]. */
+    private fun resumeInternalLocked() {
         if (cues.isEmpty()) return
         if (!requestAudioFocus()) return
         val pausedForMs = SystemClock.elapsedRealtime() - pausedAtElapsedMs
@@ -368,6 +422,40 @@ class StoryPlaybackService : MediaSessionService() {
         )
         val targetIndex = indexForPosition(targetPosMs)
         startPlaybackFrom(targetIndex)
+    }
+
+    /**
+     * WO-006 Q&A reply speech on Bus 1 (mutex held by caller): pause narration,
+     * duck ambience −18 dB, speak the reply (proxy/local engine per tier),
+     * restore duck, and optionally resume narration (1.5 s rewind rule inside
+     * [resumeInternalLocked]).
+     */
+    private suspend fun speakTextLocked(text: String, resumeAfter: Boolean) {
+        pauseInternalLocked(fadeMs = 35)
+        mixer.setQaDuckFactor(QA_DUCK_FACTOR)
+        mixer.resumePlayback()
+        PlaybackCoordinator.publishCompanion(CompanionVisualState.NARRATING)
+        val cue = DirectedSentence(
+            sentenceId = "qa-reply",
+            speakerKey = "narrator",
+            voiceProfileId = "narrator_warm_baritone",
+            text = text,
+            style = DeliveryStyle.CALM,
+            paceMultiplier = 1.0f
+        )
+        try {
+            narrationEngine.synthesizeStream(cue).collect { event ->
+                if (event is VoiceEvent.PcmChunk) mixer.pushVoicePcm16(event.pcm)
+            }
+        } finally {
+            mixer.setQaDuckFactor(1f)
+        }
+        if (resumeAfter) {
+            resumeInternalLocked()
+        } else {
+            PlaybackCoordinator.publishCompanion(CompanionVisualState.IDLE)
+            player.refreshState()
+        }
     }
 
     private fun seekToIndex(index: Int, autoplay: Boolean) {
@@ -625,9 +713,17 @@ class StoryPlaybackService : MediaSessionService() {
         const val ACTION_PREV = "com.sovereign.storyweaver.audio.PREV"
         const val ACTION_REWIND_15 = "com.sovereign.storyweaver.audio.REWIND_15"
         const val ACTION_SEEK_ORDER = "com.sovereign.storyweaver.audio.SEEK_ORDER"
+        const val ACTION_RESUME = "com.sovereign.storyweaver.audio.RESUME"
+        const val ACTION_QA_BEGIN = "com.sovereign.storyweaver.audio.QA_BEGIN"
+        const val ACTION_QA_END = "com.sovereign.storyweaver.audio.QA_END"
+        const val ACTION_SPEAK_TEXT = "com.sovereign.storyweaver.audio.SPEAK_TEXT"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_START_ORDER = "start_order"
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_RESUME_AFTER = "resume_after"
+
+        private const val QA_DUCK_FACTOR = 0.126f // −18 dB
 
         private const val DIRECTOR_WINDOW = 5
         private const val WORD_MS = 380L

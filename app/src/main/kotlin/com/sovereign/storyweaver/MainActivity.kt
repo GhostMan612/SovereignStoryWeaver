@@ -37,6 +37,13 @@ import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.SafBookImporter
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
+import com.sovereign.storyweaver.network.InstallUid
+import com.sovereign.storyweaver.network.ProxyClient
+import com.sovereign.storyweaver.network.ProxyEntitlementProvider
+import com.sovereign.storyweaver.qa.QaContextSource
+import com.sovereign.storyweaver.qa.QaOutcome
+import com.sovereign.storyweaver.qa.SpeechCapturer
+import com.sovereign.storyweaver.qa.VoiceQaCoordinator
 import com.sovereign.storyweaver.data.UserStateRepository
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
@@ -76,6 +83,16 @@ class MainActivity : FragmentActivity() {
     private lateinit var databases: StoryWeaverDatabases
     private lateinit var pageStore: FileComicPageStore
     private lateinit var safImporter: SafBookImporter
+    private lateinit var entitlementProvider: ProxyEntitlementProvider
+    private lateinit var qaCoordinator: VoiceQaCoordinator
+    private lateinit var speechCapturer: SpeechCapturer
+    private lateinit var installUidStr: String
+
+    // Compose mirrors for the orb/QA flow (WO-006), updated via SideEffect.
+    @Volatile private var currentBookIdField: String = ""
+    @Volatile private var currentCursorField: Int = 0
+    @Volatile private var currentIsComicField: Boolean = false
+    @Volatile private var latestAskTextField: String = ""
 
     /** Survives onPause/onDestroy races: progress MUST persist even if the Activity is torn down. */
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -107,6 +124,32 @@ class MainActivity : FragmentActivity() {
             cacheDir = cacheDir,
             pageStore = pageStore
         )
+        installUidStr = InstallUid.get(applicationContext)
+        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL)
+        entitlementProvider = ProxyEntitlementProvider(
+            client = proxyClient,
+            userStateDb = databases.userStateDatabase,
+            uidProvider = { installUidStr }
+        )
+        val qaContexts = object : QaContextSource {
+            override suspend fun searchUpToCursor(
+                bookId: String, query: String, currentGlobalOrder: Int, limit: Int
+            ) = databases.ragEngine.searchUpToCursor(bookId, query, currentGlobalOrder, limit)
+
+            override suspend fun immediateContext(
+                bookId: String, currentGlobalOrder: Int, limit: Int
+            ) = databases.ragEngine.immediateContext(bookId, currentGlobalOrder, limit)
+        }
+        qaCoordinator = VoiceQaCoordinator(
+            contexts = qaContexts,
+            qaClient = proxyClient,
+            entitlement = entitlementProvider,
+            uidProvider = { installUidStr },
+            futureEntities = { bookId, cursor ->
+                databases.bookContentDatabase.futureEntityNames(bookId, cursor)
+            }
+        )
+        speechCapturer = SpeechCapturer(applicationContext)
         registerThermalListener()
 
         setContent {
@@ -135,11 +178,17 @@ class MainActivity : FragmentActivity() {
                     var voiceOnly by remember { mutableStateOf(false) }
                     var nightMode by remember { mutableStateOf(false) }
                     val playbackUi by PlaybackCoordinator.state.collectAsState()
+                    val entitlementTier by entitlementProvider.tier.collectAsState()
+                    val trialDaysRemaining by entitlementProvider.trialDaysRemaining.collectAsState()
+                    var simulatedTrial by remember { mutableStateOf(false) }
                     val godotContainerId = remember { View.generateViewId() }
 
                     SideEffect {
                         onCompanionStateUi = { label -> companionLabel = label }
                         currentPresetKey = presetKey
+                        currentBookIdField = currentBookId.orEmpty()
+                        currentCursorField = cursorOrder
+                        currentIsComicField = isComic
                         godotShouldRender =
                             godotMounted && roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
                     }
@@ -194,6 +243,7 @@ class MainActivity : FragmentActivity() {
                     // WO-004 §1.5: service → bridge forwarding (RMS already
                     // 20 Hz-throttled inside GodotVirtualRoomBridge).
                     LaunchedEffect(Unit) {
+                        launch { entitlementProvider.refreshEntitlement() }
                         launch {
                             PlaybackCoordinator.voiceRms.collect { rms ->
                                 if (roomMode == RoomMode.GODOT) {
@@ -477,6 +527,7 @@ class MainActivity : FragmentActivity() {
                                     -1
                                 },
                                 onPlayPause = { onPlayPauseClicked() },
+                                onAskTextChange = { latestAskTextField = it },
                                 drawFallbackGradient = minimalMode || !godotMounted,
                                 roomStatusSuffix = if (roomMode == RoomMode.GODOT && !minimalMode && godotMounted) {
                                     "Godot 4 room"
@@ -549,6 +600,15 @@ class MainActivity : FragmentActivity() {
                                 nightMode = enabled
                                 PlaybackCoordinator.setNightMode(enabled)
                                 saveAudioPrefsNow()
+                            },
+                            trialTierLabel = entitlementTier.name,
+                            trialDaysRemaining = trialDaysRemaining,
+                            showDebugTrialToggle = BuildConfig.DEBUG,
+                            simulatedTrialActive = simulatedTrial,
+                            onSimulatedTrialChange = { simulated ->
+                                simulatedTrial = simulated
+                                entitlementProvider.debugSimulatedTrial = simulated
+                                lifecycleScope.launch { entitlementProvider.refreshEntitlement() }
                             }
                         )
                     }
@@ -637,19 +697,64 @@ class MainActivity : FragmentActivity() {
         }.onFailure { Log.w(TAG, "setMaxLifecycle($state) failed", it) }
     }
 
-    /** Orb tap (in-room or accessibility mirror): pulse LISTENING, then settle back to service state. */
+    /**
+     * WO-006 §1.3 voice Q&A turn (orb tap / TalkBack mirror): pause narration +
+     * duck −18 dB in the service, LISTENING → capture (speech, typed Ask-bar
+     * fallback) → THINKING → spoiler-safe QA → speak reply on Bus 1 → resume
+     * narration (1.5 s rewind rule inside the service).
+     */
     private fun handleVoiceTurn() {
         Log.i(TAG, "Companion voice turn requested")
         orbOverrideUntilElapsedMs = SystemClock.elapsedRealtime() + 1600
         fallbackBridge.setCompanionState(CompanionVisualState.LISTENING)
         godotBridge?.setCompanionState(CompanionVisualState.LISTENING)
         onCompanionStateUi?.invoke(CompanionVisualState.LISTENING.name)
+
+        val bookId = currentBookIdField
+        val cursor = currentCursorField
         lifecycleScope.launch {
-            delay(1600)
-            val settled = PlaybackCoordinator.companionState.value
-            fallbackBridge.setCompanionState(settled)
-            godotBridge?.setCompanionState(settled)
-            onCompanionStateUi?.invoke(settled.name)
+            val wasPlaying = PlaybackCoordinator.state.value.isPlaying
+            var question: String? = null
+            try {
+                if (bookId.isBlank() || currentIsComicField) {
+                    Log.i(TAG, "QA unavailable: no text book open")
+                } else {
+                    PlaybackCoordinator.qaBegin(this@MainActivity)
+                    question = speechCapturer.captureOnce()
+                        ?: latestAskTextField.takeIf { it.isNotBlank() }
+                    if (!question.isNullOrBlank()) {
+                        fallbackBridge.setCompanionState(CompanionVisualState.THINKING)
+                        godotBridge?.setCompanionState(CompanionVisualState.THINKING)
+                        onCompanionStateUi?.invoke(CompanionVisualState.THINKING.name)
+                        when (val outcome = qaCoordinator.ask(bookId, question, cursor)) {
+                            is QaOutcome.Answered -> PlaybackCoordinator.speakText(
+                                this@MainActivity, outcome.reply.spokenText, resumeAfter = wasPlaying
+                            )
+                            is QaOutcome.Refused -> PlaybackCoordinator.speakText(
+                                this@MainActivity, outcome.message, resumeAfter = wasPlaying
+                            )
+                            is QaOutcome.Failed -> {
+                                Log.e(TAG, "QA failed: ${outcome.message}")
+                                PlaybackCoordinator.speakText(
+                                    this@MainActivity,
+                                    "I couldn't reach the Q&A service just now.",
+                                    resumeAfter = wasPlaying
+                                )
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (question.isNullOrBlank()) {
+                    PlaybackCoordinator.qaEnd(this@MainActivity)
+                    if (wasPlaying) PlaybackCoordinator.resume(this@MainActivity)
+                }
+                delay(1600)
+                val settled = PlaybackCoordinator.companionState.value
+                fallbackBridge.setCompanionState(settled)
+                godotBridge?.setCompanionState(settled)
+                onCompanionStateUi?.invoke(settled.name)
+            }
         }
     }
 

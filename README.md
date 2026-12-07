@@ -126,6 +126,33 @@ SovereignStoryWeaver/
   mounts with the shipped build and narrates — WO-002's pending render leg closed.**
   Evidence: `docs/evidence/WO-004/`. JVM gate: **38/38**.
 
+## WO-006 Status (2026-12-06): Thin Proxy, 10-Day Trial & Spoiler-Safe Voice Q&A — DONE
+- **Proxy:** stateless FastAPI (`proxy/app/`): authoritative entitlement state
+  machine (`FREE_READER/TRIAL_ACTIVE/PREMIUM_ACTIVE/GRACE_PERIOD`, 10-day trial
+  clock, 60 min/day narration + 25 Q&A/day caps with OK/WARN_80/EXCEEDED),
+  idempotent Play RTDN webhook (`message_id` dedupe), deterministic
+  `LocalMockTtsAdapter` at 24 kHz behind a swappable upstream interface, and
+  redacted logging (`uid_hash/char_count/voice_tier/ttfb_ms/cache_hit` only).
+  `POST /v1/qa` accepts only client excerpts (≤10k chars) under a closed-world
+  extractive mock; zero persistence of prose.
+- **Android:** `ProxyClient` (HttpURLConnection, 10 s read timeout, backoff,
+  TLS-or-loopback only), `ProxyEntitlementProvider` (server-authoritative +
+  persisted offline trial math + debug simulation toggle), `ProxyNarrationEngine`
+  (FREE/quota/offline → local TTS/FakeSine fallback; mid-sentence quota grace).
+  FREE_READER keeps reader/bookmarks/notes/room fully unlocked, zero proxy calls.
+- **Voice Q&A:** orb tap → pause + −18 dB duck → LISTENING (SpeechRecognizer,
+  typed Ask-bar fallback) → THINKING → cursor-gated RAG → `/v1/qa` excerpts only →
+  `verifyNoSpoilerLeak` (cited-order + unseen-entity trap → safe refusal) → speak
+  reply on Bus 1 → resume narration. Sessions cap at 4 turns, reset after >20
+  sentences of cursor advance; zero-evidence questions refuse locally.
+- **Device (Moto G + B160V, `adb reverse`):** proxy narration plays; grounded
+  Ch.1 QA answered via `/v1/qa`; emberglass Ch.3 question safely refused;
+  FREE-simulated QA short-circuits locally (server QA count unchanged).
+  Evidence: `docs/evidence/WO-006/`. Gates: pytest **12/12**, JVM **46/46**.
+- Live fix: FTS5 AND→OR ranked recall (natural questions returned 0 hits under
+  AND; SQL spoiler predicate unchanged — WO-001 gate test updated to the true
+  invariant: no hit may end past cursor or contain the twist).
+
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH
   is JDK 25 (unsupported) — build with e.g.

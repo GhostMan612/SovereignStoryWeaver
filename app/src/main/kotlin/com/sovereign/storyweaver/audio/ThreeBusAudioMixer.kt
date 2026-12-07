@@ -128,6 +128,10 @@ class ThreeBusAudioMixer(
         core.setFocusDuckFactor(factor)
     }
 
+    fun setQaDuckFactor(factor: Float) {
+        core.setQaDuckFactor(factor)
+    }
+
     fun release() {
         released = true
         renderJob?.cancel()

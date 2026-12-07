@@ -105,6 +105,24 @@ object PlaybackCoordinator {
 
     fun rewind15(context: Context) = send(context, StoryPlaybackService.ACTION_REWIND_15)
 
+    fun pause(context: Context) = send(context, StoryPlaybackService.ACTION_PAUSE)
+
+    fun resume(context: Context) = send(context, StoryPlaybackService.ACTION_RESUME)
+
+    /** WO-006 Q&A: duck ambience −18 dB + pause narration (service-side). */
+    fun qaBegin(context: Context) = send(context, StoryPlaybackService.ACTION_QA_BEGIN)
+
+    fun qaEnd(context: Context) = send(context, StoryPlaybackService.ACTION_QA_END)
+
+    fun speakText(context: Context, text: String, resumeAfter: Boolean) = send(
+        context,
+        StoryPlaybackService.ACTION_SPEAK_TEXT,
+        extras = {
+            putExtra(StoryPlaybackService.EXTRA_TEXT, text)
+            putExtra(StoryPlaybackService.EXTRA_RESUME_AFTER, resumeAfter)
+        }
+    )
+
     private fun send(
         context: Context,
         action: String,

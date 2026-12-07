@@ -198,6 +198,22 @@ class BookContentDatabase(
         )
     }
 
+    /**
+     * WO-006 spoiler trap input: entity names first revealed AFTER [cursor]
+     * (entity_facts.source_order > cursor). The Q&A verifier blocks any
+     * reply containing these, on top of the SQL citation gate.
+     */
+    fun futureEntityNames(bookId: String, cursor: Int): Set<String> =
+        sql.query(
+            """
+            SELECT entity_key, display_name FROM entity_facts
+            WHERE book_id = ? AND source_order > ?
+            """.trimIndent(),
+            listOf(bookId, cursor)
+        ).flatMap { row ->
+            listOfNotNull(row.stringOrNull("display_name"), row.stringOrNull("entity_key"))
+        }.filter { it.isNotBlank() }.toSet()
+
     fun sentences(bookId: String): List<CanonicalSentence> =
         sql.query(
             """

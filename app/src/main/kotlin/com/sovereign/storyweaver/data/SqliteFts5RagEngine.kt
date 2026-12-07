@@ -85,7 +85,10 @@ class SqliteFts5RagEngine(private val sql: SqlExecutor) : SpoilerSafeRagEngine {
     companion object {
         /**
          * WO-001 §2 FTS5 sanitization: strip every character except ASCII
-         * letters, digits and spaces, then quote each token and AND-join.
+         * letters, digits and spaces, then quote each token and OR-join for
+         * bm25-ranked recall (WO-006 gate fix: AND-join made natural questions
+         * return zero hits; the spoiler barrier is the SQL end_order predicate,
+         * not query shape).
          * Apostrophes/hyphens/quotes/semicolons from user input can therefore
          * never break MATCH syntax or inject FTS operators.
          * Returns "" when nothing searchable remains (caller returns no hits).
@@ -97,6 +100,6 @@ class SqliteFts5RagEngine(private val sql: SqlExecutor) : SpoilerSafeRagEngine {
                 .split(Regex("\\s+"))
                 .filter { it.isNotEmpty() }
                 .distinct()
-                .joinToString(" AND ") { "\"$it\"" }
+                .joinToString(" OR ") { "\"$it\"" }
     }
 }
