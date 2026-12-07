@@ -2,12 +2,11 @@ package com.sovereign.storyweaver
 
 import android.Manifest
 import android.app.ActivityManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.PowerManager
-import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -18,9 +17,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -34,10 +37,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.sovereign.storyweaver.ai.GgufModelManager
-import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.audio.MixerGains
-import com.sovereign.storyweaver.audio.PcmAudioPlayer
 import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.SafBookImporter
@@ -53,11 +53,9 @@ import com.sovereign.storyweaver.data.UserStateRepository
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
 import com.sovereign.storyweaver.domain.CompanionVisualState
-import com.sovereign.storyweaver.domain.DirectedSentence
 import com.sovereign.storyweaver.domain.LibraryBook
 import com.sovereign.storyweaver.domain.ReadingProgress
 import com.sovereign.storyweaver.domain.RoomPreset
-import com.sovereign.storyweaver.domain.VoiceEvent
 import com.sovereign.storyweaver.godot.ComposeFallbackRoomBridge
 import com.sovereign.storyweaver.godot.GodotVirtualRoomBridge
 import com.sovereign.storyweaver.godot.RoomMode
@@ -67,13 +65,12 @@ import com.sovereign.storyweaver.godot.StoryWeaverGodotFragment
 import com.sovereign.storyweaver.godot.ThermalPolicy
 import com.sovereign.storyweaver.ui.ComicViewport
 import com.sovereign.storyweaver.ui.LibraryScreen
-import com.sovereign.storyweaver.ui.ModelsScreen
 import com.sovereign.storyweaver.ui.ReaderScreen
 import com.sovereign.storyweaver.ui.RoomSettingsSheet
-import kotlinx.coroutines.CancellationException
+import com.sovereign.storyweaver.ui.StorageOnboardingState
+import com.sovereign.storyweaver.ui.StorageOnboardingStep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -104,11 +101,6 @@ class MainActivity : FragmentActivity() {
     @Volatile private var currentIsComicField: Boolean = false
     @Volatile private var latestAskTextField: String = ""
 
-    /** WO-005: shared GGUF store + on-device narration (store/loader/runtime/engine). */
-    private lateinit var ggufModelManager: GgufModelManager
-    private val pcmPlayer = PcmAudioPlayer()
-    private var narrationJob: Job? = null
-
     /** Survives onPause/onDestroy races: progress MUST persist even if the Activity is torn down. */
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -118,8 +110,6 @@ class MainActivity : FragmentActivity() {
 
     @Volatile private var currentProgress: ReadingProgress? = null
     @Volatile private var currentPresetKey: String = "cozy_hearth"
-    @Volatile private var currentSentences: List<CanonicalSentence> = emptyList()
-    @Volatile private var currentCursorOrder: Int = 0
     @Volatile private var godotShouldRender: Boolean = false
 
     @Volatile private var orbOverrideUntilElapsedMs: Long = 0L
@@ -167,13 +157,6 @@ class MainActivity : FragmentActivity() {
             }
         )
         speechCapturer = SpeechCapturer(applicationContext)
-        ggufModelManager = GgufModelManager(
-            applicationContext,
-            totalRamBytes = ::totalMemBytes,
-            freeDataBytes = {
-                runCatching { StatFs(Environment.getDataDirectory().absolutePath).availableBytes }.getOrDefault(0L)
-            }
-        )
         registerThermalListener()
 
         setContent {
@@ -197,8 +180,8 @@ class MainActivity : FragmentActivity() {
                     var minimalMode by remember { mutableStateOf(false) }
                     var presetKey by remember { mutableStateOf("cozy_hearth") }
                     var showSettings by remember { mutableStateOf(false) }
-                    var showModels by remember { mutableStateOf(false) }
-                    val modelsUiState by ggufModelManager.uiState.collectAsState()
+                    var storagePrefs by remember { mutableStateOf(UserStateRepository.StoragePrefs()) }
+                    var showStorageOnboarding by remember { mutableStateOf(false) }
                     var companionLabel by remember { mutableStateOf(CompanionVisualState.IDLE.name) }
                     var mixerGains by remember { mutableStateOf(MixerGains()) }
                     var voiceOnly by remember { mutableStateOf(false) }
@@ -215,10 +198,8 @@ class MainActivity : FragmentActivity() {
                         currentBookIdField = currentBookId.orEmpty()
                         currentCursorField = cursorOrder
                         currentIsComicField = isComic
-                        currentSentences = sentences
-                        currentCursorOrder = cursorOrder
                         godotShouldRender =
-                            godotMounted && roomMode == RoomMode.GODOT && !minimalMode && !showLibrary && !showModels
+                            godotMounted && roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
                     }
 
                     fun applyPreset(preset: RoomPreset) {
@@ -379,32 +360,44 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    // WO-005: SAF folder picker for the shared GGUF store. The user
-                    // picks the .Sovereign_GGUFs folder itself, inside Documents
-                    // (a subfolder pick, which the picker allows). The grant is
-                    // persisted only when the folder validates; a rejection
-                    // surfaces its reason on the Models screen.
-                    val folderPickerLauncher = rememberLauncherForActivityResult(
+                    // Copy-D D4: SAF folder pickers (Mihon StorageStep shape). The
+                    // grant is persisted per folder (takePersistableUriPermission)
+                    // so it survives process death; the GGUF pick is the model
+                    // folder itself, never its parent (minimal grant).
+                    fun saveStoragePrefsNow(prefs: UserStateRepository.StoragePrefs) {
+                        storagePrefs = prefs
+                        lifecycleScope.launch {
+                            databases.userStateRepository.saveStoragePrefs(prefs)
+                        }
+                    }
+
+                    val libraryFolderLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.OpenDocumentTree()
                     ) { uri ->
                         if (uri != null) {
-                            lifecycleScope.launch {
-                                when (val validation = ggufModelManager.adoptPickedFolder(uri)) {
-                                    is PickedFolderValidation.Valid -> {
-                                        if (validation.inDocuments) {
-                                            ggufModelManager.reportInfo("Model folder adopted in Documents.")
-                                        } else {
-                                            ggufModelManager.reportInfo(
-                                                "Model folder adopted — not inside Documents, " +
-                                                    "so other Sovereign apps will not see these models."
-                                            )
-                                        }
-                                        ggufModelManager.refresh()
-                                    }
-                                    is PickedFolderValidation.Rejected ->
-                                        ggufModelManager.reportError(validation.reason)
-                                }
+                            runCatching {
+                                contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                )
                             }
+                            saveStoragePrefsNow(storagePrefs.copy(libraryFolderUri = uri.toString()))
+                        }
+                    }
+
+                    val ggufFolderLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocumentTree()
+                    ) { uri ->
+                        if (uri != null) {
+                            runCatching {
+                                contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                )
+                            }
+                            saveStoragePrefsNow(storagePrefs.copy(ggufFolderUri = uri.toString()))
                         }
                     }
 
@@ -417,8 +410,9 @@ class MainActivity : FragmentActivity() {
                                 val seedId = databases.bookContentRepository.importSeedIfNeeded(seedBytes)
                                 val prefs = databases.userStateRepository.loadRoomPrefs()
                                 val audioPrefs = databases.userStateRepository.loadAudioPrefs()
+                                val storage = databases.userStateRepository.loadStoragePrefs()
                                 val manifestErrors = validateRoomManifest()
-                                Loaded(seedId, prefs, manifestErrors, audioPrefs)
+                                Loaded(seedId, prefs, manifestErrors, audioPrefs, storage)
                             }
                             if (loaded.manifestErrors.isNotEmpty()) {
                                 Log.w(TAG, "Room manifest validation: ${loaded.manifestErrors}")
@@ -427,8 +421,6 @@ class MainActivity : FragmentActivity() {
                             presetKey = loaded.prefs.presetKey
                             currentPresetKey = loaded.prefs.presetKey
                             minimalMode = loaded.prefs.minimalMode
-                            // WO-005: scan the shared model folder (no-op when no grant).
-                            ggufModelManager.refresh()
                             val totalMem = totalMemBytes()
                             roomMode = RoomModeSelector.select(
                                 totalMemBytes = totalMem,
@@ -442,6 +434,12 @@ class MainActivity : FragmentActivity() {
                             fallbackBridge.applyRoomPreset(
                                 RoomPresets.byKey(loaded.prefs.presetKey) ?: RoomPresets.catalog.first()
                             )
+                            storagePrefs = loaded.storagePrefs
+                            // First-run flow: show the SAF onboarding step until
+                            // both folders are picked. Dismissing it ("Later")
+                            // re-prompts on the next launch; it never marks
+                            // itself complete.
+                            showStorageOnboarding = !loaded.storagePrefs.isComplete
                             mixerGains = MixerGains(
                                 voice = loaded.audioPrefs.voiceGain,
                                 ambience = loaded.audioPrefs.ambienceGain,
@@ -484,9 +482,9 @@ class MainActivity : FragmentActivity() {
                     }
 
                     // Pause rendering whenever the room is not the visible backdrop.
-                    LaunchedEffect(roomMode, minimalMode, showLibrary, showModels, godotMounted) {
+                    LaunchedEffect(roomMode, minimalMode, showLibrary, godotMounted) {
                         if (godotMounted) {
-                            val active = roomMode == RoomMode.GODOT && !minimalMode && !showLibrary && !showModels
+                            val active = roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
                             setGodotMaxLifecycle(
                                 if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED
                             )
@@ -498,7 +496,7 @@ class MainActivity : FragmentActivity() {
                         // never removed while mounted, behind all content screens.
                         if (godotMounted) {
                             val godotVisible =
-                                roomMode == RoomMode.GODOT && !minimalMode && !showLibrary && !showModels
+                                roomMode == RoomMode.GODOT && !minimalMode && !showLibrary
                             AndroidView(
                                 factory = { ctx ->
                                     FrameLayout(ctx).apply { id = godotContainerId }
@@ -517,30 +515,6 @@ class MainActivity : FragmentActivity() {
                                 "Loading seed book…",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(24.dp)
-                            )
-
-                            showModels -> ModelsScreen(
-                                state = modelsUiState,
-                                onPickFolderClick = { folderPickerLauncher.launch(null) },
-                                onChangeFolderClick = {
-                                    lifecycleScope.launch { ggufModelManager.changeFolder() }
-                                },
-                                onRescanClick = {
-                                    lifecycleScope.launch { ggufModelManager.refresh() }
-                                },
-                                onLoadModelClick = { info, confirm ->
-                                    lifecycleScope.launch {
-                                        ggufModelManager.loadModel(info) { _, _ -> confirm }
-                                    }
-                                },
-                                onUnloadModelClick = {
-                                    lifecycleScope.launch { ggufModelManager.unloadModel() }
-                                },
-                                onDownloadClick = { entry ->
-                                    lifecycleScope.launch { ggufModelManager.download(entry) }
-                                },
-                                onCancelDownloadClick = { ggufModelManager.cancelDownload() },
-                                onBack = { showModels = false }
                             )
 
                             showLibrary || currentBookId == null -> LibraryScreen(
@@ -653,10 +627,6 @@ class MainActivity : FragmentActivity() {
                                 }
                                 applyPreset(preset)
                             },
-                            onOpenModels = {
-                                showSettings = false
-                                showModels = true
-                            },
                             onDismiss = { showSettings = false },
                             voiceGain = mixerGains.voice,
                             ambienceGain = mixerGains.ambience,
@@ -690,6 +660,12 @@ class MainActivity : FragmentActivity() {
                             },
                             trialTierLabel = entitlementTier.name,
                             trialDaysRemaining = trialDaysRemaining,
+                            storageState = StorageOnboardingState(
+                                libraryFolderPicked = storagePrefs.libraryFolderUri != null,
+                                ggufFolderPicked = storagePrefs.ggufFolderUri != null,
+                            ),
+                            onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
+                            onPickGgufFolder = { ggufFolderLauncher.launch(null) },
                             showDebugTrialToggle = BuildConfig.DEBUG,
                             simulatedTrialActive = simulatedTrial,
                             onSimulatedTrialChange = { simulated ->
@@ -698,6 +674,18 @@ class MainActivity : FragmentActivity() {
                                 lifecycleScope.launch { entitlementProvider.refreshEntitlement() }
                             }
                         )
+
+                        if (showStorageOnboarding) {
+                            StorageOnboardingSheet(
+                                state = StorageOnboardingState(
+                                    libraryFolderPicked = storagePrefs.libraryFolderUri != null,
+                                    ggufFolderPicked = storagePrefs.ggufFolderUri != null,
+                                ),
+                                onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
+                                onPickGgufFolder = { ggufFolderLauncher.launch(null) },
+                                onDismiss = { showStorageOnboarding = false },
+                            )
+                        }
                     }
                 }
             }
@@ -788,13 +776,7 @@ class MainActivity : FragmentActivity() {
      * WO-006 §1.3 voice Q&A turn (orb tap / TalkBack mirror): pause narration +
      * duck −18 dB in the service, LISTENING → capture (speech, typed Ask-bar
      * fallback) → THINKING → spoiler-safe QA → speak reply on Bus 1 → resume
-     * narration (1.5 s rewind rule inside the service). When the tap yields
-     * no question (WO-005), it also speaks the sentence at the cursor through
-     * the GGUF-directed narration engine when a model is loaded (LLM directs,
-     * Android TTS speaks); with no model loaded there is no second TTS path
-     * and the tap is exactly WO-004's pulse. Open follow-up (WO-005 doc):
-     * unify the two TTS paths / route GGUF-directed PCM through Bus 1 via
-     * the service.
+     * narration (1.5 s rewind rule inside the service).
      */
     private fun handleVoiceTurn() {
         Log.i(TAG, "Companion voice turn requested")
@@ -802,14 +784,12 @@ class MainActivity : FragmentActivity() {
         fallbackBridge.setCompanionState(CompanionVisualState.LISTENING)
         godotBridge?.setCompanionState(CompanionVisualState.LISTENING)
         onCompanionStateUi?.invoke(CompanionVisualState.LISTENING.name)
+
         val bookId = currentBookIdField
         val cursor = currentCursorField
-        // A fresh tap cancels any in-flight QA/narration turn (WO-005).
-        narrationJob?.cancel()
-        narrationJob = lifecycleScope.launch {
+        lifecycleScope.launch {
             val wasPlaying = PlaybackCoordinator.state.value.isPlaying
             var question: String? = null
-            var narrated = false
             try {
                 if (bookId.isBlank() || currentIsComicField) {
                     Log.i(TAG, "QA unavailable: no text book open")
@@ -839,82 +819,18 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
-                // WO-005: an orb tap with no question speaks the sentence at the
-                // cursor when a GGUF model is loaded; with no model loaded the
-                // tap stays WO-004's pulse and the service stays the single
-                // owner of audio.
-                if (question.isNullOrBlank()) {
-                    narrated = speakCursorSentence()
-                }
             } finally {
                 if (question.isNullOrBlank()) {
                     PlaybackCoordinator.qaEnd(this@MainActivity)
                     if (wasPlaying) PlaybackCoordinator.resume(this@MainActivity)
                 }
-                if (!narrated) delay(1600)
-                settleCompanionToCoordinator()
+                delay(1600)
+                val settled = PlaybackCoordinator.companionState.value
+                fallbackBridge.setCompanionState(settled)
+                godotBridge?.setCompanionState(settled)
+                onCompanionStateUi?.invoke(settled.name)
             }
         }
-    }
-
-    /**
-     * WO-005: speak the sentence at the cursor through the GGUF-directed
-     * narration engine (LLM directs, Android TTS speaks). Returns true if
-     * anything was spoken; false when no model is loaded or there is no
-     * sentence at the cursor (caller keeps the WO-004 pulse).
-     */
-    private suspend fun speakCursorSentence(): Boolean {
-        val modelLoaded = ::ggufModelManager.isInitialized &&
-            ggufModelManager.uiState.value.loadedFile != null
-        if (!modelLoaded) return false
-        // The sentence at the cursor (text books only). Comics and the
-        // no-book state have nothing to speak: keep the WO-002 pulse.
-        val sentence = currentSentences.firstOrNull { it.globalOrder == currentCursorOrder }
-            ?: currentSentences.firstOrNull()
-        if (sentence == null) return false
-        return try {
-            ggufModelManager.narrationEngine.synthesizeStream(
-                DirectedSentence(
-                    sentenceId = sentence.sentenceId,
-                    speakerKey = sentence.speakerKey,
-                    // Default narrator profile (manifests/voice_profiles.json).
-                    voiceProfileId = "narrator_warm_baritone",
-                    text = sentence.text,
-                    style = sentence.styleHint,
-                    paceMultiplier = 1.0f,
-                    pauseBeforeMs = 0,
-                    pauseAfterMs = 220
-                )
-            ).collect { event ->
-                when (event) {
-                    is VoiceEvent.PcmChunk -> {
-                        // Real RMS from the bytes being played (WO-002 room feed).
-                        val rms = PcmAudioPlayer.computeRms(event.pcm)
-                        fallbackBridge.updateVoiceAmplitude(rms)
-                        godotBridge?.updateVoiceAmplitude(rms)
-                        withContext(Dispatchers.IO) {
-                            pcmPlayer.play(event.pcm, event.sampleRateHz, event.channels)
-                        }
-                    }
-                    is VoiceEvent.SentenceDone -> Unit
-                    is VoiceEvent.Error -> Log.w(TAG, "Local narration failed: ${event.code}")
-                }
-            }
-            true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Log.e(TAG, "Narration collection failed", failure)
-            false
-        }
-    }
-
-    /** Settle the companion visual state back to the PlaybackCoordinator's state (WO-004 service state). */
-    private fun settleCompanionToCoordinator() {
-        val settled = PlaybackCoordinator.companionState.value
-        fallbackBridge.setCompanionState(settled)
-        godotBridge?.setCompanionState(settled)
-        onCompanionStateUi?.invoke(settled.name)
     }
 
     private fun registerThermalListener() {
@@ -957,9 +873,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         persistScope.cancel()
-        narrationJob?.cancel()
-        pcmPlayer.release()
-        if (::ggufModelManager.isInitialized) ggufModelManager.shutdown()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val powerManager = getSystemService(PowerManager::class.java)
             thermalListener?.let { powerManager?.removeThermalStatusListener(it) }
@@ -972,7 +885,8 @@ class MainActivity : FragmentActivity() {
         val seedBookId: String,
         val prefs: UserStateRepository.RoomPrefs,
         val manifestErrors: List<String>,
-        val audioPrefs: UserStateRepository.AudioPrefs
+        val audioPrefs: UserStateRepository.AudioPrefs,
+        val storagePrefs: UserStateRepository.StoragePrefs
     )
 
     private data class LoadedText(
@@ -980,6 +894,25 @@ class MainActivity : FragmentActivity() {
         val sentences: List<CanonicalSentence>,
         val progress: ReadingProgress?
     )
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun StorageOnboardingSheet(
+        state: StorageOnboardingState,
+        onPickLibraryFolder: () -> Unit,
+        onPickGgufFolder: () -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+            StorageOnboardingStep(
+                state = state,
+                onPickLibraryFolder = onPickLibraryFolder,
+                onPickGgufFolder = onPickGgufFolder,
+                onDismiss = onDismiss,
+            )
+        }
+    }
 
     private companion object {
         const val TAG = "StoryWeaver"
