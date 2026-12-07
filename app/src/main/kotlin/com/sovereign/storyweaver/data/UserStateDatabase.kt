@@ -1,6 +1,7 @@
 package com.sovereign.storyweaver.data
 
 import com.sovereign.storyweaver.domain.ReadingProgress
+import java.util.UUID
 
 /**
  * Mutable user store (user_state.db) per WO-001 §1. Keyed by SHA-256 book_id
@@ -14,10 +15,130 @@ class UserStateDatabase(
     private val schemaStatements: List<String>
 ) {
     fun ensureSchema() {
+        // Copy-C C4 ordering: the migration MUST run before the schema
+        // statements. The new idx_bookmarks_book index references the new
+        // start_order column, so on a pre-C4 device DB the CREATE INDEX in
+        // the schema file would fail ("no such column") if the statements
+        // ran first. The migration adds the columns (and the index) itself.
+        migrateBookmarkSpans()
         schemaStatements.forEach { sql.execute(it) }
         migrateReadingProgressColumns()
     }
 
+    /**
+     * Copy-C C4: migration for pre-existing user_state.db files.
+     * ensureSchema's CREATE TABLE IF NOT EXISTS is a no-op for an existing
+     * table, so a pre-C4 `user_bookmarks` (old shape: bookmark_id,
+     * book_id, global_order, label, created_at) is rebuilt here into the
+     * new span shape: new columns are added, pre-C4 rows are backfilled
+     * (fresh stable + version UUIDs; span start/end anchored at the row's
+     * old global_order as a point span with paragraph/word/char 0 — the
+     * old shape kept no span; empty text), then the table is rebuilt
+     * without the old global_order column. The rebuild is required: a
+     * plain ADD COLUMN cannot remove a column, and leaving global_order
+     * NOT NULL with no default would break every later INSERT from
+     * [BookmarkStore]. The rebuild runs in one transaction and preserves
+     * bookmark_id, book_id, label and created_at. Fresh installs skip
+     * this entirely (no table yet) and get the new shape from
+     * schema/user_state_v1.sql directly. Runs before the schema
+     * statements so the new index (on start_order) is created after its
+     * column exists.
+     */
+    private fun migrateBookmarkSpans() {
+        val tableExists = sql.query(
+            "SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = 'user_bookmarks' LIMIT 1"
+        ).isNotEmpty()
+        if (!tableExists) return
+        val existing = sql.query("SELECT name FROM pragma_table_info('user_bookmarks')")
+            .mapNotNull { it["name"] as? String }.toSet()
+        if ("global_order" in existing) {
+            val missing = listOf(
+                "uid" to "TEXT NOT NULL DEFAULT ''",
+                "version_uid" to "TEXT NOT NULL DEFAULT ''",
+                "span_start_paragraph" to "INTEGER NOT NULL DEFAULT 0",
+                "span_start_word" to "INTEGER NOT NULL DEFAULT 0",
+                "span_start_char" to "INTEGER NOT NULL DEFAULT 0",
+                "span_end_paragraph" to "INTEGER NOT NULL DEFAULT 0",
+                "span_end_word" to "INTEGER NOT NULL DEFAULT 0",
+                "span_end_char" to "INTEGER NOT NULL DEFAULT 0",
+                "start_order" to "INTEGER NOT NULL DEFAULT 0",
+                "end_order" to "INTEGER NOT NULL DEFAULT 0",
+                "original_text" to "TEXT NOT NULL DEFAULT ''",
+                "current_text" to "TEXT NOT NULL DEFAULT ''",
+                "is_visible" to "INTEGER NOT NULL DEFAULT 1",
+                "updated_at_epoch_ms" to "INTEGER NOT NULL DEFAULT 0"
+            ).filter { (name, _) -> name !in existing }
+            missing.forEach { (name, ddl) ->
+                sql.execute("ALTER TABLE user_bookmarks ADD COLUMN $name $ddl")
+            }
+            val legacyRows = sql.query("SELECT bookmark_id, global_order FROM user_bookmarks WHERE uid = ''")
+            legacyRows.forEach { row ->
+                val id = row.longAt("bookmark_id")
+                val order = row.intAt("global_order")
+                sql.execute(
+                    """
+                    UPDATE user_bookmarks SET
+                        uid = ?, version_uid = ?, start_order = ?, end_order = ?,
+                        updated_at_epoch_ms = ?
+                    WHERE bookmark_id = ?
+                    """.trimIndent(),
+                    listOf(
+                        UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                        order, order, System.currentTimeMillis(), id
+                    )
+                )
+            }
+            sql.inTransaction {
+                sql.execute(
+                    """
+                    CREATE TABLE user_bookmarks_new (
+                        bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        uid TEXT NOT NULL DEFAULT '',
+                        version_uid TEXT NOT NULL DEFAULT '',
+                        book_id TEXT NOT NULL,
+                        span_start_paragraph INTEGER NOT NULL DEFAULT 0,
+                        span_start_word INTEGER NOT NULL DEFAULT 0,
+                        span_start_char INTEGER NOT NULL DEFAULT 0,
+                        span_end_paragraph INTEGER NOT NULL DEFAULT 0,
+                        span_end_word INTEGER NOT NULL DEFAULT 0,
+                        span_end_char INTEGER NOT NULL DEFAULT 0,
+                        start_order INTEGER NOT NULL DEFAULT 0,
+                        end_order INTEGER NOT NULL DEFAULT 0,
+                        original_text TEXT NOT NULL DEFAULT '',
+                        current_text TEXT NOT NULL DEFAULT '',
+                        label TEXT NOT NULL DEFAULT '',
+                        is_visible INTEGER NOT NULL DEFAULT 1,
+                        created_at_epoch_ms INTEGER NOT NULL,
+                        updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+                        UNIQUE(uid)
+                    ) STRICT
+                    """.trimIndent()
+                )
+                sql.execute(
+                    """
+                    INSERT INTO user_bookmarks_new
+                        (bookmark_id, uid, version_uid, book_id,
+                         span_start_paragraph, span_start_word, span_start_char,
+                         span_end_paragraph, span_end_word, span_end_char,
+                         start_order, end_order, original_text, current_text, label,
+                         is_visible, created_at_epoch_ms, updated_at_epoch_ms)
+                    SELECT bookmark_id, uid, version_uid, book_id,
+                        span_start_paragraph, span_start_word, span_start_char,
+                        span_end_paragraph, span_end_word, span_end_char,
+                        start_order, end_order, original_text, current_text, label,
+                        is_visible, created_at_epoch_ms, updated_at_epoch_ms
+                    FROM user_bookmarks
+                    """.trimIndent()
+                )
+                sql.execute("DROP TABLE user_bookmarks")
+                sql.execute("ALTER TABLE user_bookmarks_new RENAME TO user_bookmarks")
+            }
+        }
+        // The new index references start_order, so it can only be created
+        // after the column exists. Fresh installs get it from the schema
+        // statements that run right after this migration.
+        sql.execute("CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON user_bookmarks(book_id, start_order)")
+    }
     /**
      * Copy-C C3: additive migration for pre-existing user_state.db files.
      * ensureSchema's CREATE TABLE IF NOT EXISTS is a no-op for an existing

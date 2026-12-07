@@ -23,15 +23,44 @@ CREATE TABLE IF NOT EXISTS reader_settings (
     chapter_flags INTEGER NOT NULL DEFAULT 0   -- Mihon chapterFlags: sort/filter/display masks
 ) STRICT;
 
+-- Copy-C C4: span-anchored versioned bookmarks (FBReader Bookmark shape).
+-- A bookmark is a paragraph/word/char span, not a page number, with a
+-- stable uid, a version_uid regenerated on every modification, and an
+-- is_visible flag. start_order/end_order are the sentence global_order
+-- bounds, denormalized for the spoiler gate. The old global_order column
+-- is gone for fresh installs (start_order replaces it); pre-C4 rows keep
+-- it as dead weight and are backfilled by UserStateDatabase.
+-- NOTE: SqlScriptSplitter strips only full-line comments, so this block
+-- uses no trailing inline comments and no quotes in comment text.
 CREATE TABLE IF NOT EXISTS user_bookmarks (
     bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL DEFAULT '',
+    version_uid TEXT NOT NULL DEFAULT '',
     book_id TEXT NOT NULL,
-    global_order INTEGER NOT NULL,
+    span_start_paragraph INTEGER NOT NULL DEFAULT 0,
+    span_start_word INTEGER NOT NULL DEFAULT 0,
+    span_start_char INTEGER NOT NULL DEFAULT 0,
+    span_end_paragraph INTEGER NOT NULL DEFAULT 0,
+    span_end_word INTEGER NOT NULL DEFAULT 0,
+    span_end_char INTEGER NOT NULL DEFAULT 0,
+    start_order INTEGER NOT NULL DEFAULT 0,
+    end_order INTEGER NOT NULL DEFAULT 0,
+    original_text TEXT NOT NULL DEFAULT '',
+    current_text TEXT NOT NULL DEFAULT '',
     label TEXT NOT NULL DEFAULT '',
-    created_at_epoch_ms INTEGER NOT NULL
+    is_visible INTEGER NOT NULL DEFAULT 1,
+    created_at_epoch_ms INTEGER NOT NULL,
+    updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(uid)
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON user_bookmarks(book_id, global_order);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON user_bookmarks(book_id, start_order);
+
+CREATE TABLE IF NOT EXISTS deleted_bookmark_ids (
+    uid TEXT PRIMARY KEY,
+    book_id TEXT NOT NULL,
+    deleted_at_epoch_ms INTEGER NOT NULL
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS user_notes (
     note_id INTEGER PRIMARY KEY AUTOINCREMENT,
