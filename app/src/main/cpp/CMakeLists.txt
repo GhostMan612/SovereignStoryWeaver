@@ -8,6 +8,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_compile_options(-O3 -DNDEBUG)
 
+# 16 KB ELF page alignment invariant (Android 15+): every LOAD segment in
+# every bundled .so must be 0x4000-aligned. Applied before FetchContent so
+# the llama/ggml subtargets inherit it as well as storyweaver_llama.
+add_link_options(-Wl,-z,max-page-size=16384)
+
 include(FetchContent)
 FetchContent_Declare(
     llama_cpp

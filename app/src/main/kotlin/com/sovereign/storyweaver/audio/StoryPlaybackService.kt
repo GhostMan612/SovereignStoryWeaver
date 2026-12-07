@@ -357,8 +357,17 @@ class StoryPlaybackService : MediaSessionService() {
                 currentIndex = item.index
                 synchronized(durationsMs) { durationsMs[item.index] = item.durationMs }
                 onSentenceStarted(item)
-                item.pcm.let { pcm -> mixer.pushVoicePcm16(pcm) }
-                delay(item.durationMs.coerceAtLeast(1))
+                val sfxTag = item.cue.speakerKey
+                    .removePrefix("sfx:")
+                    .takeIf { item.cue.speakerKey.startsWith("sfx:") }
+                if (sfxTag != null) {
+                    // WO-007: visual SFX lettering rides Bus 3, never the voice.
+                    mixer.triggerSpotSfx(sfxTag, -6f)
+                    delay(900)
+                } else {
+                    mixer.pushVoicePcm16(item.pcm)
+                    delay(item.durationMs.coerceAtLeast(1))
+                }
             }
             // End of book.
             PlaybackCoordinator.publishState(

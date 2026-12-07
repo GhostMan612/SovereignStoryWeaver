@@ -24,6 +24,27 @@ jobs:
           python3 -m pip install -q -r proxy/requirements.txt
           python3 -m pytest proxy/tests/ -q
 
+      - name: Zero Dead Assets Check
+        run: |
+          python3 - << 'EOF'
+          import pathlib
+          manifest = pathlib.Path("manifests/assets_manifest.json").read_text()
+          missing = []
+          for base in [pathlib.Path("app/src/main/assets"), pathlib.Path("godot_room")]:
+              for f in base.rglob("*"):
+                  if not f.is_file():
+                      continue
+                  rel = str(f.relative_to(".")).replace("\\", "/")
+                  if "/.godot/" in rel or rel.endswith(".uid"):
+                      continue
+                  if f.name not in manifest and rel not in manifest:
+                      missing.append(rel)
+          if missing:
+              print("Unreferenced assets (zero-dead-asset gate):", missing)
+              raise SystemExit(1)
+          print("All assets referenced in manifest.")
+          EOF
+
       - name: Validate SQLite Schemas & JSON Manifests
         run: |
           python3 - << 'EOF'

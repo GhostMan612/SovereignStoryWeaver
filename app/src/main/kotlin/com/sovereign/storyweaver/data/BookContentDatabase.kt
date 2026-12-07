@@ -17,6 +17,10 @@ class BookContentDatabase(
     private val sql: SqlExecutor,
     private val schemaStatements: List<String>
 ) {
+    companion object {
+        /** scene_caption sentinel marking WO-007-segmented pages. */
+        const val SEGMENTED_SENTINEL = "wo007-segmented"
+    }
     fun ensureSchema() {
         schemaStatements.forEach { sql.execute(it) }
     }
@@ -301,6 +305,130 @@ class BookContentDatabase(
         ).flatMap { row ->
             listOfNotNull(row.stringOrNull("display_name"), row.stringOrNull("entity_key"))
         }.filter { it.isNotBlank() }.toSet()
+
+    /** One segmented panel incl. normalized rect (WO-007). */
+    data class ComicPanel(
+        val pageIdx: Int,
+        val panelOrder: Int,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val hasDialogue: Boolean
+    )
+
+    /** OCR outcome for one panel: normalized dialogue text and/or an SFX tag. */
+    data class ComicPanelSpec(
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val dialogue: String = "",
+        val sfxTag: String? = null
+    )
+
+    fun comicPanels(bookId: String): List<ComicPanel> =
+        sql.query(
+            """
+            SELECT page_idx, panel_order, rect_norm_json, has_dialogue
+            FROM comic_panels WHERE book_id = ? ORDER BY page_idx ASC, panel_order ASC
+            """.trimIndent(),
+            listOf(bookId)
+        ).map { row ->
+            val rect = row.stringAt("rect_norm_json")
+                .split(',', '[', ']')
+                .mapNotNull { it.trim().toFloatOrNull() }
+            ComicPanel(
+                pageIdx = row.intAt("page_idx"),
+                panelOrder = row.intAt("panel_order"),
+                x = rect.getOrElse(0) { 0f },
+                y = rect.getOrElse(1) { 0f },
+                width = rect.getOrElse(2) { 1f },
+                height = rect.getOrElse(3) { 1f },
+                hasDialogue = row.intAt("has_dialogue") == 1
+            )
+        }
+
+    fun isPageSegmented(bookId: String, pageIdx: Int): Boolean =
+        sql.query(
+            "SELECT 1 AS one FROM comic_panels WHERE book_id = ? AND page_idx = ? AND scene_caption = ? LIMIT 1",
+            listOf(bookId, pageIdx, SEGMENTED_SENTINEL)
+        ).isNotEmpty()
+
+    /**
+     * WO-007: replaces one page's panels + dialogue sentences + FTS chunks.
+     * Sentence global_orders are sparse-stable (page*1000 + panel*10 + n) so
+     * lazy out-of-order page processing can never reorder the book.
+     * SFX-classified panels become a single `sfx:<tag>` speaker sentence.
+     */
+    fun replaceComicPage(bookId: String, pageIdx: Int, panels: List<ComicPanelSpec>) {
+        require(panels.isNotEmpty()) { "replaceComicPage requires at least one panel" }
+        sql.inTransaction {
+            sql.execute(
+                "DELETE FROM comic_panels WHERE book_id = ? AND page_idx = ?",
+                listOf(bookId, pageIdx)
+            )
+            sql.execute(
+                "DELETE FROM sentences WHERE book_id = ? AND page_idx = ?",
+                listOf(bookId, pageIdx)
+            )
+            val chunkPrefix = "${bookId.take(12)}-pg%04d-".format(pageIdx)
+            sql.execute(
+                "DELETE FROM book_chunks WHERE chunk_id LIKE ?",
+                listOf("$chunkPrefix%")
+            )
+            panels.forEachIndexed { panelIdx, spec ->
+                val rectJson = "[%.4f,%.4f,%.4f,%.4f]".format(
+                    java.util.Locale.US, spec.x, spec.y, spec.width, spec.height
+                )
+                val caption = if (panelIdx == 0) SEGMENTED_SENTINEL else null
+                // SFX sentence first (the sound lands as you arrive), then dialogue.
+                val sentencesInPanel: List<Pair<String, String>> =
+                    (listOfNotNull(spec.sfxTag?.let { it to "sfx:$it" }) +
+                        SentenceSplitter.split(spec.dialogue).map { it to "narrator" })
+                sql.execute(
+                    """
+                    INSERT INTO comic_panels (book_id, page_idx, panel_order, rect_norm_json, has_dialogue, scene_caption)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    listOf(
+                        bookId, pageIdx, panelIdx, rectJson,
+                        if (sentencesInPanel.isNotEmpty()) 1 else 0, caption
+                    )
+                )
+                var firstDialogueOrder = -1
+                var lastDialogueOrder = -1
+                sentencesInPanel.forEachIndexed { sentenceIdx, (text, speaker) ->
+                    val order = pageIdx * 1000 + panelIdx * 10 + sentenceIdx
+                    if (speaker == "narrator") {
+                        if (firstDialogueOrder < 0) firstDialogueOrder = order
+                        lastDialogueOrder = order
+                    }
+                    val sentenceId = "pg%04d-p%02d-s%02d".format(pageIdx, panelIdx, sentenceIdx)
+                    sql.execute(
+                        """
+                        INSERT INTO sentences
+                            (book_id, global_order, chapter_idx, paragraph_idx, sentence_id, text, style_hint, speaker_key, page_idx, bbox_norm_json)
+                        VALUES (?, ?, 0, ?, ?, ?, 'CALM', ?, ?, ?)
+                        """.trimIndent(),
+                        listOf(bookId, order, panelIdx, sentenceId, text, speaker, pageIdx, rectJson)
+                    )
+                }
+                if (firstDialogueOrder >= 0) {
+                    sql.execute(
+                        """
+                        INSERT INTO book_chunks (chunk_id, book_id, chapter_idx, start_order, end_order, speaker_tags, text)
+                        VALUES (?, ?, 0, ?, ?, 'narrator', ?)
+                        """.trimIndent(),
+                        listOf(
+                            "$chunkPrefix${"%02d".format(panelIdx)}",
+                            bookId, firstDialogueOrder, lastDialogueOrder, spec.dialogue
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     fun sentences(bookId: String): List<CanonicalSentence> =
         sql.query(

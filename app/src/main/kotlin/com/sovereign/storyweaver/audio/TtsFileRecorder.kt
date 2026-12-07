@@ -195,7 +195,7 @@ interface TtsFileSynthesizer {
 class AndroidTtsFileSynthesizer(private val tts: TextToSpeech) : TtsFileSynthesizer {
 
     override val maxSpeechInputLength: Int
-        get() = runCatching { tts.maxSpeechInputLength }
+        get() = runCatching { TextToSpeech.getMaxSpeechInputLength() }
             .getOrDefault(DEFAULT_MAX_INPUT).coerceAtLeast(1)
 
     override fun synthesizePart(text: String, utteranceId: String, outFile: File, timeoutMs: Long): PartResult {

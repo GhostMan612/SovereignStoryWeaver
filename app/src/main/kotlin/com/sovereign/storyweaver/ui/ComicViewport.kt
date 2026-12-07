@@ -60,6 +60,12 @@ import com.sovereign.storyweaver.data.BubbleZoomSession
 import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.StripPlan
 import com.sovereign.storyweaver.data.ViewerKind
+import android.graphics.BitmapFactory
+import com.sovereign.storyweaver.comic.PanelBox
+import com.sovereign.storyweaver.comic.PanelSegmenter
+import com.sovereign.storyweaver.data.BookContentDatabase
+import com.sovereign.storyweaver.data.ImageDownsampling
+import com.sovereign.storyweaver.domain.ReadingDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -135,6 +141,16 @@ fun ComicViewport(
     // the caller through ReaderSettingsStore.
     readingMode: ReadingMode = ReadingMode.DEFAULT,
     onReadingModeChange: (ReadingMode) -> Unit = {},
+    // WO-007 guided panel view (OCR-segmented panels from book_content.db).
+    guidedMode: Boolean = false,
+    readingDirection: ReadingDirection = ReadingDirection.LTR,
+    panels: List<BookContentDatabase.ComicPanel> = emptyList(),
+    playingPanelIndex: Int = -1,
+    isPlaying: Boolean = false,
+    onPlayPause: () -> Unit = {},
+    onToggleGuided: () -> Unit = {},
+    onToggleDirection: () -> Unit = {},
+    onPrefetchPanels: (Int) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
@@ -150,6 +166,11 @@ fun ComicViewport(
     val displayCursor = remember(orderedPages, cursorPage, isRtl) {
         if (isRtl) pages.lastIndex - cursorPage else cursorPage
     }
+    val flatPanels = remember(panels, readingDirection, pages.size, guidedMode) {
+        if (!guidedMode) emptyList()
+        else if (panels.isEmpty()) pages.indices.map { FlatPanel(it, 0, PanelBox(0f, 0f, 1f, 1f)) }
+        else flattenPanels(panels, readingDirection)
+    }
     val pageSpacing = when (viewerKind) {
         ViewerKind.WEBTOON_SEAMLESS -> 0.dp
         ViewerKind.WEBTOON_GAPPED -> 15.dp
@@ -163,7 +184,7 @@ fun ComicViewport(
                 else Modifier
             )
     ) {
-        if (showChrome || !zonesEnabled) {
+        if (showChrome || (!zonesEnabled && !guidedMode)) {
             Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
                 Column(
                     Modifier
@@ -183,7 +204,20 @@ fun ComicViewport(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        TextButton(onClick = onOpenLibrary) { Text("Library") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = onPlayPause) {
+                                Text(if (isPlaying) "Pause" else "Play")
+                            }
+                            TextButton(onClick = onToggleGuided) {
+                                Text(if (guidedMode) "Full page" else "Guided")
+                            }
+                            if (guidedMode) {
+                                TextButton(onClick = onToggleDirection) {
+                                    Text(if (readingDirection == ReadingDirection.RTL) "RTL" else "LTR")
+                                }
+                            }
+                            TextButton(onClick = onOpenLibrary) { Text("Library") }
+                        }
                     }
                     // copy-A A4: per-book reading mode picker.
                     ReadingModeSelector(
@@ -199,6 +233,17 @@ fun ComicViewport(
                 "No pages imported for this comic.",
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(24.dp)
+            )
+        } else if (guidedMode) {
+            GuidedPanelView(
+                pages = pages,
+                flatPanels = flatPanels,
+                cursorPage = cursorPage,
+                playingPanelIndex = playingPanelIndex,
+                readingDirection = readingDirection,
+                onPrefetchPanels = onPrefetchPanels,
+                onToggleChrome = { showChrome = !showChrome },
+                modifier = Modifier.weight(1f)
             )
         } else {
             // Tap zones resolve against the viewport size, so the list sits
@@ -481,12 +526,19 @@ private fun ComicStripImage(
 
 /** Bounds-only pass: page dimensions without decoding any pixels. */
 private fun planFor(file: File, targetWidthPx: Int): StripPlan.Plan? {
-    val decoder = runCatching { BitmapRegionDecoder.newInstance(file.absolutePath, false) }
-        .getOrNull() ?: return null
-    return decoder.use {
-        if (it.width <= 0 || it.height <= 0) return null
-        val reqHeight = (targetWidthPx * 3).coerceAtLeast(1)
-        StripPlan.compute(it.width, it.height, targetWidthPx, reqHeight)
+    val decoder: BitmapRegionDecoder = runCatching {
+        BitmapRegionDecoder.newInstance(file.absolutePath, false)
+    }.getOrNull() ?: return null
+    // BitmapRegionDecoder is not Closeable; recycle() is its release hook.
+    return try {
+        if (decoder.width <= 0 || decoder.height <= 0) {
+            null
+        } else {
+            val reqHeight = (targetWidthPx * 3).coerceAtLeast(1)
+            StripPlan.compute(decoder.width, decoder.height, targetWidthPx, reqHeight)
+        }
+    } finally {
+        decoder.recycle()
     }
 }
 
@@ -509,15 +561,17 @@ private suspend fun decodeStrip(
     if (bottomSrc <= topSrc) return null
     val band = stripDecodes.withPermit {
         withContext(Dispatchers.IO) {
-            val decoder = runCatching {
+            val decoder: BitmapRegionDecoder = runCatching {
                 BitmapRegionDecoder.newInstance(file.absolutePath, false)
             }.getOrNull() ?: return@withContext null
-            decoder.use {
+            try {
                 val options = BitmapFactoryOptions(plan.sampleSize)
-                it.decodeRegion(
+                decoder.decodeRegion(
                     Rect(0, topSrc, plan.sourceWidth, bottomSrc),
                     options,
                 )
+            } finally {
+                decoder.recycle()
             }
         }
     } ?: return null
@@ -537,3 +591,182 @@ private suspend fun decodeStrip(
 
 private fun BitmapFactoryOptions(sampleSize: Int) =
     android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+
+// ---------------------------------------------------------------------------
+// WO-007 Guided Panel View (OCR-segmented panels from book_content.db).
+// Remote strip/bubble rendering above stays the default; guided mode crops
+// one segmented panel at a time from a 1280 px sampled page decode.
+// ---------------------------------------------------------------------------
+
+private val cropCache: android.util.LruCache<String, Bitmap> =
+    object : android.util.LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+data class FlatPanel(val pageIdx: Int, val panelIndexInPage: Int, val box: PanelBox)
+
+/** Flattens stored panels into display order for the active reading direction. */
+fun flattenPanels(
+    panels: List<BookContentDatabase.ComicPanel>,
+    direction: ReadingDirection
+): List<FlatPanel> {
+    val byPage = panels.groupBy { it.pageIdx }
+    return byPage.keys.sorted().flatMap { pageIdx ->
+        val boxes = byPage.getValue(pageIdx).map {
+            PanelBox(it.x, it.y, it.width, it.height)
+        }
+        PanelSegmenter.sortForReading(boxes, direction).map { box ->
+            FlatPanel(
+                pageIdx,
+                byPage.getValue(pageIdx).indexOfFirst {
+                    it.x == box.x && it.y == box.y
+                }.coerceAtLeast(0),
+                box
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuidedPanelView(
+    pages: List<File>,
+    flatPanels: List<FlatPanel>,
+    cursorPage: Int,
+    playingPanelIndex: Int,
+    readingDirection: ReadingDirection,
+    onPrefetchPanels: (Int) -> Unit,
+    onToggleChrome: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var currentIndex by remember(flatPanels) {
+        mutableStateOf(
+            flatPanels.indexOfFirst { it.pageIdx == cursorPage.coerceAtLeast(0) }
+                .takeIf { it >= 0 } ?: 0
+        )
+    }
+    LaunchedEffect(playingPanelIndex) {
+        if (playingPanelIndex in flatPanels.indices) {
+            currentIndex = playingPanelIndex
+        }
+    }
+    val current = flatPanels.getOrNull(currentIndex)
+    LaunchedEffect(current?.pageIdx) {
+        current?.let { onPrefetchPanels(it.pageIdx) }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        if (current != null && current.pageIdx in pages.indices) {
+            val file = pages[current.pageIdx]
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then(
+                        if (currentIndex == playingPanelIndex) Modifier.border(
+                            3.dp,
+                            MaterialTheme.colorScheme.tertiary,
+                            MaterialTheme.shapes.medium
+                        )
+                        else Modifier
+                    )
+                    .pointerInput(currentIndex, readingDirection) {
+                        detectTapGestures { offset ->
+                            val third = size.width / 3f
+                            val forward = readingDirection == ReadingDirection.LTR
+                            when {
+                                offset.x < third -> {
+                                    currentIndex = if (forward) {
+                                        (currentIndex - 1).coerceAtLeast(0)
+                                    } else {
+                                        (currentIndex + 1).coerceAtMost(flatPanels.lastIndex)
+                                    }
+                                }
+                                offset.x > size.width - third -> {
+                                    currentIndex = if (forward) {
+                                        (currentIndex + 1).coerceAtMost(flatPanels.lastIndex)
+                                    } else {
+                                        (currentIndex - 1).coerceAtLeast(0)
+                                    }
+                                }
+                                else -> onToggleChrome()
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                val density = LocalDensity.current
+                val targetWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceAtLeast(1)
+                val bitmap by produceState<ImageBitmap?>(
+                    initialValue = null, file, current.box, targetWidthPx
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        decodePanelCrop(file, current.box, targetWidthPx)
+                    }?.asImageBitmap()
+                }
+                val image = bitmap
+                if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = "Comic panel page ${current.pageIdx + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text("Loading panel…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(
+                "Panel ${currentIndex + 1} of ${flatPanels.size} · Page ${current.pageIdx + 1}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 8.dp)
+            )
+        } else {
+            Text(
+                "No panels available yet.",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(24.dp)
+            )
+        }
+    }
+}
+
+/** Decodes the page at panel quality (≥1280 px wide), then crops the panel rect. */
+private fun decodePanelCrop(file: File, box: PanelBox, targetWidthPx: Int): Bitmap? {
+    val page = decodeGuidedPage(file, maxOf(targetWidthPx, 1280)) ?: return null
+    val cacheKey = "${file.absolutePath}#${box.x},${box.y},${box.width},${box.height}@${page.width}"
+    cropCache.get(cacheKey)?.let { return it }
+    val left = (box.x * page.width).toInt().coerceIn(0, page.width - 1)
+    val top = (box.y * page.height).toInt().coerceIn(0, page.height - 1)
+    val right = ((box.x + box.width) * page.width).toInt().coerceIn(left + 1, page.width)
+    val bottom = ((box.y + box.height) * page.height).toInt().coerceIn(top + 1, page.height)
+    val cropped = Bitmap.createBitmap(page, left, top, right - left, bottom - top)
+    cropCache.put(cacheKey, cropped)
+    return cropped
+}
+
+private fun decodeGuidedPage(file: File, targetWidthPx: Int): Bitmap? {
+    val cacheKey = "${file.absolutePath}#guided@${targetWidthPx}"
+    pageCache.get(cacheKey)?.let { return it }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = ImageDownsampling.calculateInSampleSize(
+            bounds.outWidth, bounds.outHeight, targetWidthPx, targetWidthPx
+        )
+    }
+    val sampled = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+    val result = if (sampled.width > targetWidthPx) {
+        val targetHeight = (sampled.height * targetWidthPx / sampled.width).coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(sampled, targetWidthPx, targetHeight, true)
+        if (scaled !== sampled) sampled.recycle()
+        scaled
+    } else {
+        sampled
+    }
+    pageCache.put(cacheKey, result)
+    return result
+}

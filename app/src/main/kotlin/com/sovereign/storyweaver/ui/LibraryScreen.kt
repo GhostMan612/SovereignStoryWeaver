@@ -28,7 +28,6 @@ import com.sovereign.storyweaver.domain.LibraryBook
  * WO-003 library: every imported book with progress, plus the SAF import
  * entry point (EPUB/CBZ/TXT via the system picker).
  */
-@Composable
 /**
  * Copy-D D3: TriState library filters + badges (Mihon LibraryPreferences,
  * Apache-2.0). [filters] cycles DISABLED -> IS -> NOT per filter; [badges]

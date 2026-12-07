@@ -1,6 +1,9 @@
 package com.sovereign.storyweaver.audio
 
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Copy-B1 (clean-room from the Librera TTS-to-file pattern, GPLv3 —
@@ -29,8 +32,28 @@ object AtomicPagePublish {
      * in place for diagnosis; callers should clean it up.
      */
     fun publish(tmpFile: File, destFile: File): Boolean {
-        if (!tmpFile.isFile) return false
+        if (!tmpFile.isFile || destFile.isDirectory) return false
         destFile.parentFile?.mkdirs()
-        return tmpFile.renameTo(destFile)
+        return try {
+            Files.move(
+                tmpFile.toPath(),
+                destFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+            true
+        } catch (_: AtomicMoveNotSupportedException) {
+            // Same-directory staging should make this unreachable; fall back to
+            // a plain move (still a rename on the same filesystem) rather than
+            // reporting failure for a publish that can safely land.
+            try {
+                Files.move(tmpFile.toPath(), destFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 }

@@ -114,7 +114,17 @@ dependencies {
     // libarchive-jni.so 16 KB ELF alignment is a laptop/CI leg — unverified
     // on this VM (no Gradle/Android build here). Version 1.1.7 is the one
     // Mihon main pins in gradle/libs.versions.toml.
-    implementation("me.zhanghai.android.libarchive:library:1.1.7")
+    // PIN NOTE (WO-007 merge): 1.1.7 declares minCompileSdk=37, which AGP
+    // 8.7.3 cannot target (max 35) — its AAR-metadata check fails the build.
+    // 1.1.6 declares minCompileSdk=1 and ships a 16 KB-aligned libarchive-jni
+    // (verified: LOAD align 0x4000); the ArchiveReader API surface used here
+    // is stable across both. Revisit when AGP/compileSdk move past 35.
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
+    // WO-005 line (merged): SharedGgufDownloader uses SAF DocumentFile APIs.
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    // WO-007: on-device speech-bubble OCR (ML Kit bundled models; runtime in
+    // Play services — AAR itself ships no native libs, ELF gate unaffected).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

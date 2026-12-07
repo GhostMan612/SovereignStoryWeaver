@@ -47,8 +47,12 @@ class AndroidLocalTtsNarrationEngine(
      * late-initialized engine reports its real limit.
      */
     val maxSpeechInputLength: Int
-        get() = runCatching { tts?.maxSpeechInputLength }
-            .getOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_SPEECH_INPUT_LENGTH
+        get() {
+            if (tts == null) return DEFAULT_MAX_SPEECH_INPUT_LENGTH
+            // Platform API is static (TextToSpeech.getMaxSpeechInputLength()).
+            return runCatching { TextToSpeech.getMaxSpeechInputLength() }
+                .getOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_SPEECH_INPUT_LENGTH
+        }
 
     /**
      * m-04: the language of the book being narrated (BCP 47 primary subtag,

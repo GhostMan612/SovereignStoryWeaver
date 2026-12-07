@@ -25,6 +25,8 @@ class FileComicPageStore(private val rootDir: File) {
         return file
     }
 
+    fun pageFile(bookId: String, pageIdx: Int): File? = listPages(bookId).getOrNull(pageIdx)
+
     fun listPages(bookId: String): List<File> =
         dirFor(bookId).listFiles()
             ?.filter { it.isFile }

@@ -192,6 +192,30 @@ SovereignStoryWeaver/
   laptop/CI-only — no Android SDK on the build VM used for this WO.
   Device tests (`Wo005DeviceTest`) are `@Ignore`d for the Moto G leg.
 
+## WO-007 Status (2026-12-06): Comic Panel OCR & UX Restraint — DONE
+- **Segmentation:** pure gutter/connected-component `PanelSegmenter` (≤640 px
+  copy, LTR/RTL row-band sort, splash/blank fallback to full-page) + guided
+  panel view (tap zones by reading direction, one-tap Full-page/Guided, per-book
+  LTR/RTL + guided prefs). Panels persist lazily 3 pages ahead.
+- **OCR:** ML Kit text recognition (bundled models, zero keys) assigned per text
+  block to panels; ALL-CAPS lettering sentence-cased + de-hyphenated; visual
+  SFX lettering (`BOOM`, `CREAK`, `WHOOSH`…) classified per block into Bus-3
+  cues while sibling dialogue still narrates. Dialogue inserts into `sentences`
+  (sparse stable orders, `bbox_norm_json`) + FTS `book_chunks`, so the mixer and
+  spoiler-safe Q&A work on comics unchanged.
+- **UX restraint:** tap-to-hide chrome in both comic modes; Play/Pause + active
+  panel border highlight; CI + JVM zero-dead-asset checks against
+  `manifests/assets_manifest.json` (now registers code assets + Godot files).
+- **Gate:** Moto G — guided advance, RTL flip (Panel 1 = top-right), bubble
+  narration with following highlight; soak: continuous playback+rendering
+  16:23:39→16:34:37 (~11 min) ended by a **system libhwui Skia SIGSEGV**
+  (backtrace in evidence; not app/Godot code) after which the START_STICKY
+  service restarted the process and playback resumed; 60 s foreground gfxinfo
+  = 2574 frames / 0.39% janky; locked 12 s = 9 frames (≈0 FPS). B160V —
+  import + guided advance. Evidence: `docs/evidence/WO-007/`.
+  JVM gate: **53/53**. Live catches: `aspectRatio` inversion (WO-003),
+  `remember` key missing `guidedMode` (Guided empty until fix).
+
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH
   is JDK 25 (unsupported) — build with e.g.

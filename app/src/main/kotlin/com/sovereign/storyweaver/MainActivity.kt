@@ -54,7 +54,11 @@ import com.sovereign.storyweaver.qa.QaContextSource
 import com.sovereign.storyweaver.qa.QaOutcome
 import com.sovereign.storyweaver.qa.SpeechCapturer
 import com.sovereign.storyweaver.qa.VoiceQaCoordinator
+import com.sovereign.storyweaver.comic.ComicOcrPipeline
+import com.sovereign.storyweaver.data.BookContentDatabase
 import com.sovereign.storyweaver.data.UserStateRepository
+import com.sovereign.storyweaver.domain.ReadingDirection
+import com.sovereign.storyweaver.ui.flattenPanels
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.ChapterRange
 import com.sovereign.storyweaver.domain.CompanionVisualState
@@ -103,6 +107,9 @@ class MainActivity : FragmentActivity() {
     private lateinit var recordAudioPermissionLauncher: ActivityResultLauncher<String>
 
     private lateinit var speechCapturer: SpeechCapturer
+    private lateinit var ocrPipeline: ComicOcrPipeline
+
+    @Volatile private var comicPrefetchRunning: Boolean = false
     private lateinit var installUidStr: String
 
     // Compose mirrors for the orb/QA flow (WO-006), updated via SideEffect.
@@ -167,6 +174,7 @@ class MainActivity : FragmentActivity() {
             }
         )
         speechCapturer = SpeechCapturer(applicationContext)
+        ocrPipeline = ComicOcrPipeline(pageStore, databases.bookContentDatabase)
         // M-01: register the RECORD_AUDIO request before any voice turn can
         // run; the launcher result re-enters the turn (see handleVoiceTurn).
         recordAudioPermissionLauncher = registerForActivityResult(
@@ -201,6 +209,11 @@ class MainActivity : FragmentActivity() {
                     var cursorOrder by remember { mutableStateOf(0) }
                     var comicPages by remember { mutableStateOf<List<File>>(emptyList()) }
                     var comicCursorPage by remember { mutableStateOf(0) }
+                    var openedComic by remember { mutableStateOf<LibraryBook?>(null) }
+                    var comicPanels by remember { mutableStateOf<List<BookContentDatabase.ComicPanel>>(emptyList()) }
+                    var comicSentences by remember { mutableStateOf<List<CanonicalSentence>>(emptyList()) }
+                    var guidedMode by remember { mutableStateOf(false) }
+                    var readingDirection by remember { mutableStateOf(ReadingDirection.LTR) }
     // copy-A A4: per-book reading mode (Mihon viewerFlags).
     var readerMode by remember { mutableStateOf(ReadingMode.DEFAULT) }
                     var roomMode by remember { mutableStateOf(RoomMode.COMPOSE_FALLBACK) }
@@ -215,6 +228,22 @@ class MainActivity : FragmentActivity() {
                     var voiceOnly by remember { mutableStateOf(false) }
                     var nightMode by remember { mutableStateOf(false) }
                     val playbackUi by PlaybackCoordinator.state.collectAsState()
+                    val playingPanelIndex = remember(
+                        comicPanels, comicSentences, playbackUi.currentOrder,
+                        playbackUi.bookId, currentBookId, readingDirection
+                    ) {
+                        val sentence = comicSentences.firstOrNull {
+                            it.globalOrder == playbackUi.currentOrder
+                        }
+                        if (sentence == null || playbackUi.bookId != currentBookId) {
+                            -1
+                        } else {
+                            flattenPanels(comicPanels, readingDirection).indexOfFirst { panel ->
+                                panel.pageIdx == sentence.pageIdx &&
+                                    panel.panelIndexInPage == sentence.paragraphIdx
+                            }
+                        }
+                    }
                     val entitlementTier by entitlementProvider.tier.collectAsState()
                     val trialDaysRemaining by entitlementProvider.trialDaysRemaining.collectAsState()
                     var simulatedTrial by remember { mutableStateOf(false) }
@@ -320,10 +349,31 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
+                    fun prefetchComicPanels(bookId: String, fromPage: Int, totalPages: Int, direction: ReadingDirection) {
+                        if (comicPrefetchRunning) return
+                        comicPrefetchRunning = true
+                        lifecycleScope.launch {
+                            try {
+                                ocrPipeline.processAhead(bookId, fromPage, totalPages, direction)
+                                val refreshed = withContext(Dispatchers.IO) {
+                                    databases.bookContentDatabase.comicPanels(bookId) to
+                                        databases.bookContentRepository.sentences(bookId)
+                                }
+                                if (currentBookId == bookId) {
+                                    comicPanels = refreshed.first
+                                    comicSentences = refreshed.second
+                                }
+                            } finally {
+                                comicPrefetchRunning = false
+                            }
+                        }
+                    }
+
                     fun openBook(book: LibraryBook) {
                         lifecycleScope.launch {
                             currentBookId = book.bookId
                             title = book.title
+                            openedComic = if (book.isComic) book else null
                             // copy-A A4: per-book reading mode (Mihon viewerFlags).
                             readerMode = withContext(Dispatchers.IO) {
                                 databases.userStateDatabase.readerSettingsStore.getReadingMode(book.bookId)
@@ -332,15 +382,42 @@ class MainActivity : FragmentActivity() {
                                 val loaded = withContext(Dispatchers.IO) {
                                     val pages = pageStore.listPages(book.bookId)
                                     val progress = databases.userStateRepository.load(book.bookId)
-                                    pages to progress
+                                    val panels = databases.bookContentDatabase.comicPanels(book.bookId)
+                                    val sents = databases.bookContentRepository.sentences(book.bookId)
+                                    val guided = databases.userStateDatabase.preference(
+                                        "comic_guided:${book.bookId}"
+                                    ) == "true"
+                                    val dir = if (databases.userStateDatabase.preference(
+                                            "comic_dir:${book.bookId}"
+                                        ) == "RTL") ReadingDirection.RTL else ReadingDirection.LTR
+                                    LoadedComic(pages, progress, panels, sents, guided, dir)
                                 }
-                                comicPages = loaded.first
-                                comicCursorPage = loaded.second?.currentGlobalOrder ?: 0
+                                comicPages = loaded.pages
+                                comicPanels = loaded.panels
+                                comicSentences = loaded.sentences
+                                guidedMode = loaded.guided
+                                readingDirection = loaded.direction
+                                // Progress may be legacy pageIdx (full-page taps) or
+                                // sentence-space order (playback/OCR): derive the page.
+                                val progressOrder = loaded.progress?.currentGlobalOrder ?: 0
+                                comicCursorPage = when {
+                                    loaded.sentences.isEmpty() ->
+                                        progressOrder.coerceIn(0, (loaded.pages.size - 1).coerceAtLeast(0))
+                                    progressOrder < loaded.pages.size ->
+                                        progressOrder
+                                    else ->
+                                        (loaded.sentences.firstOrNull { it.globalOrder >= progressOrder }
+                                            ?: loaded.sentences.last()).pageIdx ?: 0
+                                }
                                 isComic = true
-                                currentProgress = ReadingProgress(
+                                currentProgress = loaded.progress ?: ReadingProgress(
                                     bookId = book.bookId,
                                     currentGlobalOrder = comicCursorPage,
                                     currentSentenceId = "page:$comicCursorPage"
+                                )
+                                prefetchComicPanels(
+                                    book.bookId, comicCursorPage,
+                                    loaded.pages.size, loaded.direction
                                 )
                             } else {
                                 val loaded = withContext(Dispatchers.IO) {
@@ -588,7 +665,46 @@ class MainActivity : FragmentActivity() {
                                 },
                                 onOpenLibrary = { showLibrary = true },
                                 readingMode = readerMode,
-                                onReadingModeChange = { mode -> onReaderModeChange(mode) }
+                                onReadingModeChange = { mode -> onReaderModeChange(mode) },
+                                guidedMode = guidedMode,
+                                readingDirection = readingDirection,
+                                panels = comicPanels,
+                                playingPanelIndex = playingPanelIndex,
+                                isPlaying = playbackUi.isPlaying && playbackUi.bookId == currentBookId,
+                                onPlayPause = { onPlayPauseClicked() },
+                                onToggleGuided = {
+                                    guidedMode = !guidedMode
+                                    val bookId = currentBookId
+                                    if (bookId != null) {
+                                        lifecycleScope.launch {
+                                            databases.userStateDatabase.setPreference(
+                                                "comic_guided:$bookId", guidedMode.toString()
+                                            )
+                                        }
+                                    }
+                                },
+                                onToggleDirection = {
+                                    readingDirection = if (readingDirection == ReadingDirection.RTL) {
+                                        ReadingDirection.LTR
+                                    } else {
+                                        ReadingDirection.RTL
+                                    }
+                                    val bookId = currentBookId
+                                    if (bookId != null) {
+                                        lifecycleScope.launch {
+                                            databases.userStateDatabase.setPreference(
+                                                "comic_dir:$bookId", readingDirection.name
+                                            )
+                                        }
+                                    }
+                                },
+                                onPrefetchPanels = { fromPage ->
+                                    currentBookId?.let { bookId ->
+                                        prefetchComicPanels(
+                                            bookId, fromPage, comicPages.size, readingDirection
+                                        )
+                                    }
+                                }
                             )
 
                             else -> ReaderScreen(
@@ -961,6 +1077,15 @@ class MainActivity : FragmentActivity() {
         val manifestErrors: List<String>,
         val audioPrefs: UserStateRepository.AudioPrefs,
         val storagePrefs: UserStateRepository.StoragePrefs
+    )
+
+    private data class LoadedComic(
+        val pages: List<java.io.File>,
+        val progress: ReadingProgress?,
+        val panels: List<BookContentDatabase.ComicPanel>,
+        val sentences: List<CanonicalSentence>,
+        val guided: Boolean,
+        val direction: ReadingDirection
     )
 
     private data class LoadedText(
