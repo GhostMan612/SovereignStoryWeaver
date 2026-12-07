@@ -4,7 +4,21 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface VoiceEvent {
-    data class PcmChunk(val sentenceId: String, val pcm: ByteArray, val wordOffsetsMs: IntArray) : VoiceEvent
+    /**
+     * Raw 16-bit PCM for one sentence (or one directed segment of it).
+     * [sampleRateHz] / [channels] come from the producing speaker (TTS WAV
+     * header, proxy stream metadata) — never assumed by the player.
+     * [wordOffsetsMs] is empty when the producer has no word-level timing
+     * (Android TTS `synthesizeToFile` gives none); empty means "no timing",
+     * never a fabricated estimate.
+     */
+    data class PcmChunk(
+        val sentenceId: String,
+        val pcm: ByteArray,
+        val wordOffsetsMs: IntArray,
+        val sampleRateHz: Int,
+        val channels: Int = 1
+    ) : VoiceEvent
     data class SentenceDone(val sentenceId: String) : VoiceEvent
     data class Error(val retryable: Boolean, val code: String) : VoiceEvent
 }

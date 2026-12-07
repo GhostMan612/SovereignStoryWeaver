@@ -144,7 +144,8 @@ class AndroidLocalTtsNarrationEngine(
                     VoiceEvent.PcmChunk(
                         sentenceId = cue.sentenceId,
                         pcm = resampled.copyOfRange(emitted, end),
-                        wordOffsetsMs = if (first) offsets else IntArray(0)
+                        wordOffsetsMs = if (first) offsets else IntArray(0),
+                        sampleRateHz = ThreeBusMixerCore.SAMPLE_RATE // WO-005 rebase: PCM is resampled to the mixer rate above
                     )
                 )
                 first = false

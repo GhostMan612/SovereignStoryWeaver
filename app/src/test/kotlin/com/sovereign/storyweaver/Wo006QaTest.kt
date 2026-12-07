@@ -234,7 +234,7 @@ class Wo006QaTest {
         val fallback = object : com.sovereign.storyweaver.domain.NarrationEngine {
             override val providerId = "test-fallback"
             override fun synthesizeStream(cue: DirectedSentence): Flow<VoiceEvent> =
-                flowOf(VoiceEvent.PcmChunk(cue.sentenceId, byteArrayOf(9, 9), intArrayOf(0)))
+                flowOf(VoiceEvent.PcmChunk(cue.sentenceId, byteArrayOf(9, 9), intArrayOf(0), 24_000)) // WO-005 rebase: PcmChunk now carries sampleRateHz
             override suspend fun cancelActive() = Unit
         }
         val engine = ProxyNarrationEngine(
@@ -263,7 +263,7 @@ class Wo006QaTest {
             override val providerId = "test-fallback"
             override fun synthesizeStream(cue: DirectedSentence): Flow<VoiceEvent> {
                 fallbackUsed = true
-                return flowOf(VoiceEvent.PcmChunk(cue.sentenceId, byteArrayOf(7), intArrayOf(0)))
+                return flowOf(VoiceEvent.PcmChunk(cue.sentenceId, byteArrayOf(7), intArrayOf(0), 24_000)) // WO-005 rebase: PcmChunk now carries sampleRateHz
             }
             override suspend fun cancelActive() = Unit
         }

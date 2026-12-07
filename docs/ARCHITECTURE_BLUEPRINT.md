@@ -27,6 +27,23 @@
    - Devices with low RAM (< 3 GB) or users choosing Minimal Mode fall back cleanly to a pure Compose backdrop via `VirtualRoomBridge`.
 6. **Manifest-Driven Assets:**
    - `manifests/assets_manifest.json` defines every ambient loop, spot SFX, and room preset with identical filenames for procedural placeholders and final studio assets.
+7. **Shared GGUF Store (WO-005, SPEC v1):**
+   - One hidden folder `.Sovereign_GGUFs` inside Documents
+     (`/storage/emulated/0/Documents/.Sovereign_GGUFs`), reached only
+     through SAF. The user picks the folder itself as the tree (a subfolder
+     pick, which the picker allows); the app never creates a folder
+     elsewhere, never falls back to any other parent, never uses
+     `MANAGE_EXTERNAL_STORAGE`.
+   - SHA-256 verification runs before the first load of any file the index
+     does not already mark verified; a mismatch refuses the load, never a
+     fallback. Unrecognized files are listed, never suggested, never loaded.
+   - Models load via file descriptor (`/proc/self/fd/<n>` to llama.cpp);
+     the fd is held for the model's lifetime. A model is never copied into
+     app-private storage for loading.
+   - The local model directs narration only (expressive phrasing + pauses
+     for the sentence being read); Android TTS is what actually speaks.
+     The direction prompt contains only the current sentence — the spoiler
+     barrier (§1.2) holds for the local model exactly as for the proxy.
 
 ## 2. Narrow Interface Boundaries
 
@@ -35,7 +52,7 @@ All external providers and engines sit behind 7 interfaces in `com.sovereign.sto
 | Interface | MVP / Test Implementation | Production Implementation |
 | --- | --- | --- |
 | `BookImporter` | `SeedFixtureImporter` + `EpubZipImporter` | EPUB2/3, PDF, CBZ, CBR + LiteRT Panel/OCR |
-| `NarrationEngine` | `FakeSineNarrationEngine` / `AndroidTtsFallback` | Proxy Streaming Neural TTS (2-sentence prefetch) |
+| `NarrationEngine` | `FakeSineNarrationEngine` / `AndroidTtsFallback` | Proxy Streaming Neural TTS (2-sentence prefetch); on-device path (WO-005): `LocalNarrationEngine` — local GGUF directs (phrasing + pauses), Android TTS speaks; TTS-only degradation when no model is loaded |
 | `DirectorEngine` | `RuleBasedMoodDirector` | Proxy Fast-LLM JSON Director (cached per chapter) |
 | `AudioMixerEngine` | `Media3StubMixer` | Native Oboe 3-bus lock-free C++ mixer |
 | `SpoilerSafeRagEngine` | `SqliteFts5RagEngine` (`end_order <= cursor`) | Hybrid FTS5 + `sqlite-vec` RRF + entity ledger |

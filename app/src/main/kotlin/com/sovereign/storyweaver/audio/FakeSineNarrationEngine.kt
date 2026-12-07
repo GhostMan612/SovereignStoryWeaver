@@ -54,7 +54,8 @@ class FakeSineNarrationEngine : NarrationEngine {
                 VoiceEvent.PcmChunk(
                     sentenceId = cue.sentenceId,
                     pcm = Pcm16.toBytes(samples),
-                    wordOffsetsMs = if (firstChunk) wordOffsets else IntArray(0)
+                    wordOffsetsMs = if (firstChunk) wordOffsets else IntArray(0),
+                    sampleRateHz = SAMPLE_RATE // WO-005 rebase: PcmChunk now carries its rate (24 kHz mono, see header)
                 )
             )
             firstChunk = false
