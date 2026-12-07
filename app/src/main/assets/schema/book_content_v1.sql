@@ -101,6 +101,14 @@ CREATE TRIGGER IF NOT EXISTS trg_book_chunks_ad AFTER DELETE ON book_chunks BEGI
     INSERT INTO chunks_fts(chunks_fts, rowid, text, speaker_tags) VALUES('delete', old.chunk_rowid, old.text, old.speaker_tags);
 END;
 
+-- m-06: AFTER UPDATE trigger (was INSERT/DELETE only). No UPDATE path exists
+-- today, but any future code that UPDATEs book_chunks.text would otherwise
+-- silently desync chunks_fts and the spoiler gate would search stale text.
+CREATE TRIGGER IF NOT EXISTS trg_book_chunks_au AFTER UPDATE ON book_chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, text, speaker_tags) VALUES('delete', old.chunk_rowid, old.text, old.speaker_tags);
+    INSERT INTO chunks_fts(rowid, text, speaker_tags) VALUES (new.chunk_rowid, new.text, new.speaker_tags);
+END;
+
 CREATE TABLE IF NOT EXISTS entity_facts (
     fact_id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id TEXT NOT NULL,
