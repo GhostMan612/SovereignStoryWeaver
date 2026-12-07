@@ -1,5 +1,6 @@
 package com.sovereign.storyweaver.network
 
+import com.sovereign.storyweaver.data.TrialState
 import com.sovereign.storyweaver.data.UserStateDatabase
 import com.sovereign.storyweaver.domain.EntitlementProvider
 import com.sovereign.storyweaver.domain.EntitlementTier
@@ -24,6 +25,13 @@ import kotlinx.coroutines.withContext
  * A persisted tier with no (or an expired) deadline demotes to FREE_READER
  * offline — including tiers persisted by builds before this fix, which wrote
  * no deadline. The next online fetch re-grants the live tier.
+ *
+ * M-09: trial state lives in the dedicated `trial_state` table
+ * ([TrialState]), not the generic `audio_preferences` KV rows — the first
+ * read migrates legacy KV rows into the table and deletes them. The trial
+ * clock also starts offline now: a first launch with no reachable server
+ * and no persisted start persists start = now and grants TRIAL_ACTIVE
+ * instead of FREE_READER.
  */
 class ProxyEntitlementProvider(
     private val client: EntitlementClient,
@@ -57,24 +65,25 @@ class ProxyEntitlementProvider(
             _tier.value = snapshot.tier
             _trialDaysRemaining.value = snapshot.trialDaysRemaining
             withContext(Dispatchers.IO) {
-                userStateDb.setPreference(KEY_TIER, snapshot.tier.name)
-                // M-04: persist the offline expiry alongside the tier, so a
-                // snapshot can never grant premium forever while offline.
+                // M-09: persist the snapshot in the dedicated trial_state
+                // table (M-04 deadlines included). The trial start is kept
+                // from the existing row, or stamped now on first fetch.
+                // Only the deadline matching the snapshot tier is kept; a
+                // stale deadline from an earlier tier is cleared.
                 val nowMs = clockMs()
-                when (snapshot.tier) {
-                    EntitlementTier.PREMIUM_ACTIVE ->
-                        userStateDb.setPreference(
-                            KEY_PREMIUM_UNTIL_MS, (nowMs + OFFLINE_PREMIUM_WINDOW_MS).toString()
-                        )
-                    EntitlementTier.GRACE_PERIOD ->
-                        userStateDb.setPreference(
-                            KEY_GRACE_UNTIL_MS, (nowMs + GRACE_WINDOW_MS).toString()
-                        )
-                    else -> Unit
-                }
-                if (userStateDb.preference(KEY_TRIAL_STARTED_AT) == null) {
-                    userStateDb.setPreference(KEY_TRIAL_STARTED_AT, clockMs().toString())
-                }
+                val existing = userStateDb.trialState()
+                userStateDb.saveTrialState(
+                    TrialState(
+                        trialStartedAtMs = existing?.trialStartedAtMs ?: nowMs,
+                        tier = snapshot.tier.name,
+                        premiumUntilMs = if (snapshot.tier == EntitlementTier.PREMIUM_ACTIVE)
+                            nowMs + OFFLINE_PREMIUM_WINDOW_MS else null,
+                        graceUntilMs = if (snapshot.tier == EntitlementTier.GRACE_PERIOD)
+                            nowMs + GRACE_WINDOW_MS else null,
+                        serverSnapshotAtMs = nowMs,
+                        serverTrialDaysRemaining = snapshot.trialDaysRemaining
+                    )
+                )
             }
         } else {
             applyLocalTrialMath()
@@ -94,17 +103,19 @@ class ProxyEntitlementProvider(
     }
 
     private fun applyLocalTrialMath() {
+        // M-09: the trial_state table is the only source (first read migrates
+        // legacy KV rows). The else-branch also starts the trial clock
+        // offline: no persisted start anywhere means first launch.
+        val state = userStateDb.trialState()
         val persistedTier = runCatching {
-            EntitlementTier.valueOf(
-                userStateDb.preference(KEY_TIER) ?: EntitlementTier.FREE_READER.name
-            )
+            EntitlementTier.valueOf(state?.tier ?: EntitlementTier.FREE_READER.name)
         }.getOrDefault(EntitlementTier.FREE_READER)
         when (persistedTier) {
             EntitlementTier.PREMIUM_ACTIVE -> {
                 // M-04: persisted PREMIUM is trusted offline only until its
                 // deadline. No deadline (pre-fix build) or an expired one
                 // demotes to FREE_READER; the next online fetch re-grants.
-                val untilMs = userStateDb.preference(KEY_PREMIUM_UNTIL_MS)?.toLongOrNull()
+                val untilMs = state?.premiumUntilMs
                 if (untilMs != null && clockMs() < untilMs) {
                     _tier.value = EntitlementTier.PREMIUM_ACTIVE
                     _trialDaysRemaining.value = 0
@@ -114,7 +125,7 @@ class ProxyEntitlementProvider(
                 }
             }
             EntitlementTier.GRACE_PERIOD -> {
-                val untilMs = userStateDb.preference(KEY_GRACE_UNTIL_MS)?.toLongOrNull()
+                val untilMs = state?.graceUntilMs
                 if (untilMs != null && clockMs() < untilMs) {
                     _tier.value = EntitlementTier.GRACE_PERIOD
                     _trialDaysRemaining.value = 0
@@ -124,8 +135,16 @@ class ProxyEntitlementProvider(
                 }
             }
             else -> {
-                val startMs = persistedTrialStart()
-                if (startMs != null && clockMs() < startMs + TRIAL_WINDOW_MS) {
+                val startMs = state?.trialStartedAtMs
+                if (startMs == null) {
+                    // M-09: first launch offline — start the trial clock now
+                    // instead of reporting FREE_READER with a never-started
+                    // trial. The 10-day window runs from this launch.
+                    val now = clockMs()
+                    persistTrialStart(now)
+                    _tier.value = EntitlementTier.TRIAL_ACTIVE
+                    _trialDaysRemaining.value = trialDaysRemaining(now)
+                } else if (clockMs() < startMs + TRIAL_WINDOW_MS) {
                     _tier.value = EntitlementTier.TRIAL_ACTIVE
                     _trialDaysRemaining.value = trialDaysRemaining(startMs)
                 } else {
@@ -142,14 +161,24 @@ class ProxyEntitlementProvider(
         return ((remainingMs + DAY_MS - 1) / DAY_MS).toInt().coerceIn(0, TRIAL_DAYS)
     }
 
-    private fun persistedTrialStart(): Long? =
-        userStateDb.preference(KEY_TRIAL_STARTED_AT)?.toLongOrNull()
+    private fun persistedTrialStart(): Long? = userStateDb.trialState()?.trialStartedAtMs
 
     private fun persistTrialStart(atMs: Long) {
-        userStateDb.setPreference(KEY_TRIAL_STARTED_AT, atMs.toString())
+        val existing = userStateDb.trialState()
+        userStateDb.saveTrialState(
+            (existing ?: TrialState(null, null, null, null, null, null))
+                .copy(trialStartedAtMs = atMs)
+        )
     }
 
     companion object {
+        /**
+         * Legacy KV keys (pre-M-09 storage in audio_preferences). The provider
+         * no longer reads or writes them; they are read once by the
+         * [com.sovereign.storyweaver.data.UserStateDatabase] migration and
+         * kept here so tests can seed legacy rows. Values must match
+         * UserStateDatabase's LEGACY_KEY_* constants.
+         */
         const val KEY_TIER = "entitlement_tier"
         const val KEY_TRIAL_STARTED_AT = "trial_started_at_ms"
         /** M-04: offline expiry of a persisted PREMIUM snapshot (ms epoch). */

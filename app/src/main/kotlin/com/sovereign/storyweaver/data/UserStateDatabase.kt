@@ -191,6 +191,89 @@ class UserStateDatabase(
     }
 
     /** WO-002 §1.4: key/value prefs (room preset, Minimal Mode) in audio_preferences. */
+    /**
+     * M-09: dedicated trial/entitlement state (singleton row, trial_id = 1).
+     * Null fields mean "never set". [trialState] runs the one-time migration
+     * from the legacy KV rows on first read; after that the table is the
+     * only source of trial truth and the provider never touches the KV keys.
+     */
+    fun trialState(): TrialState? {
+        val rows = sql.query(
+            """
+            SELECT trial_started_at_ms, tier, premium_until_ms, grace_until_ms,
+                   server_snapshot_at_ms, server_trial_days_remaining
+            FROM trial_state WHERE trial_id = 1
+            """.trimIndent(),
+            emptyList()
+        )
+        if (rows.isNotEmpty()) {
+            val row = rows.first()
+            return TrialState(
+                trialStartedAtMs = (row["trial_started_at_ms"] as? Number)?.toLong(),
+                tier = row.stringOrNull("tier"),
+                premiumUntilMs = (row["premium_until_ms"] as? Number)?.toLong(),
+                graceUntilMs = (row["grace_until_ms"] as? Number)?.toLong(),
+                serverSnapshotAtMs = (row["server_snapshot_at_ms"] as? Number)?.toLong(),
+                serverTrialDaysRemaining = (row["server_trial_days_remaining"] as? Number)?.toInt()
+            )
+        }
+        return migrateLegacyTrialState()
+    }
+
+    fun saveTrialState(state: TrialState) {
+        sql.execute(
+            """
+            INSERT INTO trial_state
+                (trial_id, trial_started_at_ms, tier, premium_until_ms, grace_until_ms,
+                 server_snapshot_at_ms, server_trial_days_remaining)
+            VALUES (1, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(trial_id) DO UPDATE SET
+                trial_started_at_ms = excluded.trial_started_at_ms,
+                tier = excluded.tier,
+                premium_until_ms = excluded.premium_until_ms,
+                grace_until_ms = excluded.grace_until_ms,
+                server_snapshot_at_ms = excluded.server_snapshot_at_ms,
+                server_trial_days_remaining = excluded.server_trial_days_remaining
+            """.trimIndent(),
+            listOf(
+                state.trialStartedAtMs, state.tier, state.premiumUntilMs, state.graceUntilMs,
+                state.serverSnapshotAtMs, state.serverTrialDaysRemaining
+            )
+        )
+    }
+
+    /**
+     * M-09 one-time migration: pre-M-09 builds stored trial state as KV rows
+     * in audio_preferences. If any are present, copy them into trial_state
+     * and delete the KV rows. Runs at most once per install (the row then
+     * exists). Key names must match [com.sovereign.storyweaver.network.ProxyEntitlementProvider]
+     * KEY_* constants, which tests use to seed legacy rows.
+     */
+    private fun migrateLegacyTrialState(): TrialState? {
+        val tier = preference(LEGACY_KEY_TIER)
+        val started = preference(LEGACY_KEY_TRIAL_STARTED_AT)?.toLongOrNull()
+        val premiumUntil = preference(LEGACY_KEY_PREMIUM_UNTIL_MS)?.toLongOrNull()
+        val graceUntil = preference(LEGACY_KEY_GRACE_UNTIL_MS)?.toLongOrNull()
+        if (tier == null && started == null && premiumUntil == null && graceUntil == null) return null
+        val state = TrialState(started, tier, premiumUntil, graceUntil, null, null)
+        saveTrialState(state)
+        listOf(
+            LEGACY_KEY_TIER, LEGACY_KEY_TRIAL_STARTED_AT,
+            LEGACY_KEY_PREMIUM_UNTIL_MS, LEGACY_KEY_GRACE_UNTIL_MS
+        ).forEach { key ->
+            sql.execute("DELETE FROM audio_preferences WHERE pref_key = ?", listOf(key))
+        }
+        return state
+    }
+
+    companion object {
+        /** Pre-M-09 KV keys (see [migrateLegacyTrialState]). */
+        private const val LEGACY_KEY_TIER = "entitlement_tier"
+        private const val LEGACY_KEY_TRIAL_STARTED_AT = "trial_started_at_ms"
+        private const val LEGACY_KEY_PREMIUM_UNTIL_MS = "premium_until_ms"
+        private const val LEGACY_KEY_GRACE_UNTIL_MS = "grace_until_ms"
+    }
+
     fun preference(key: String): String? {
         val rows = sql.query(
             "SELECT pref_value AS v FROM audio_preferences WHERE pref_key = ?",
@@ -265,3 +348,17 @@ class UserStateDatabase(
         )
     }
 }
+
+/**
+ * M-09: one row of the trial_state table (singleton, trial_id = 1).
+ * Null fields mean "never set" — e.g. a legacy install that never fetched
+ * an entitlement, or a tier with no offline deadline.
+ */
+data class TrialState(
+    val trialStartedAtMs: Long?,
+    val tier: String?,
+    val premiumUntilMs: Long?,
+    val graceUntilMs: Long?,
+    val serverSnapshotAtMs: Long?,
+    val serverTrialDaysRemaining: Int?
+)

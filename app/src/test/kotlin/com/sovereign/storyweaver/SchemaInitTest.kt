@@ -58,7 +58,7 @@ class SchemaInitTest {
         assertTrue(
             "missing tables: $tables",
             tables.containsAll(
-                setOf("reading_progress", "user_bookmarks", "user_notes", "book_cast_overrides", "audio_preferences")
+                setOf("reading_progress", "user_bookmarks", "user_notes", "book_cast_overrides", "audio_preferences", "trial_state")
             )
         )
     }
