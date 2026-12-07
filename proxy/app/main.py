@@ -305,6 +305,17 @@ def create_app(
         if total_chars > MAX_EXCERPT_CHARS:
             log_event("qa_reject_excerpt_cap", req.uid, char_count=len(req.question))
             raise HTTPException(status_code=413, detail={"error": "excerpts_too_large"})
+        # M-06: the proxy is the trust boundary — verify every excerpt against
+        # the cursor BEFORE charging quota. The client already gates excerpts
+        # in SQL, but a buggy/tampered/future client must not be able to make
+        # the (real, one-day) upstream answer from text past the cursor.
+        for excerpt in req.excerpts:
+            if excerpt.start_order > excerpt.end_order:
+                log_event("qa_reject_excerpt_range", req.uid, char_count=len(req.question))
+                raise HTTPException(status_code=400, detail={"error": "invalid_excerpt_range"})
+            if excerpt.end_order > req.cursor_order:
+                log_event("qa_reject_excerpt_beyond_cursor", req.uid, char_count=len(req.question))
+                raise HTTPException(status_code=400, detail={"error": "excerpt_beyond_cursor"})
         tier = store.effective_tier(req.uid)
         if tier == TIER_FREE:
             log_event("qa_reject_free", req.uid, char_count=len(req.question), tier=tier)

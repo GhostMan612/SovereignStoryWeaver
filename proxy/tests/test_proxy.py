@@ -234,6 +234,51 @@ def test_qa_excerpt_cap_rejected(client):
     assert r.status_code == 413
 
 
+def test_qa_excerpt_beyond_cursor_rejected_without_charge(client):
+    # M-06: the server must verify excerpts against cursor_order — an excerpt
+    # ending past the cursor is a 400 and must not cost a Q&A turn.
+    entitlement(client)
+    payload = {
+        "uid": "user-1",
+        "question": "Who lit the lamp?",
+        "excerpts": [{"text": "Elena lit the lamp.", "start_order": 0, "end_order": 99}],
+        "cursor_order": 6,
+    }
+    r = client.post("/v1/qa", json=payload)
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"] == "excerpt_beyond_cursor"
+    assert entitlement(client)["qa_turns_used_today"] == 0
+
+
+def test_qa_excerpt_reversed_range_rejected_without_charge(client):
+    entitlement(client)
+    payload = {
+        "uid": "user-1",
+        "question": "Who lit the lamp?",
+        "excerpts": [{"text": "Elena lit the lamp.", "start_order": 5, "end_order": 2}],
+        "cursor_order": 6,
+    }
+    r = client.post("/v1/qa", json=payload)
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"] == "invalid_excerpt_range"
+    assert entitlement(client)["qa_turns_used_today"] == 0
+
+
+def test_qa_excerpt_exactly_at_cursor_accepted(client):
+    entitlement(client)
+    r = client.post(
+        "/v1/qa",
+        json={
+            "uid": "user-1",
+            "question": "Who lit the lamp?",
+            "excerpts": [{"text": "Elena lit the lamp.", "start_order": 0, "end_order": 6}],
+            "cursor_order": 6,
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["cited_orders"] == [6]
+
+
 def test_logs_are_redacted(caplog, client):
     secret_question = "What did EMBERSECRET42 do at the lighthouse?"
     secret_text = "The EMBERSECRET42 manuscript sentence is here."
