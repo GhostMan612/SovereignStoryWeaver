@@ -241,3 +241,37 @@ PRs are verified against that workflow only.
 
 ---
 
+## Jetpack Compose (10-Pack)
+
+- **File:** `docs/handbooks/jetpack_compose_complete_masterbook.pdf` — 2,200,787 bytes, SHA-256 `39370a1989c08227…`, 63 pages (measured with `pdfinfo`)
+
+### Pack map
+
+- Pack 1: UI & Screen Architecture (splash, title, menu, transitions, loading, icons, cards, drawers, orbs)
+- Pack 2: Canvas HUDs, Maps & Audio/EQ (compass tape, radar cones, map overlays, waveforms, EQ curves, knobs)
+- Pack 3: Motion, Gestures & AGSL Shaders (springs, hold-to-talk PTT, snap sheets, AGSL plasma shaders, blur)
+- Pack 4: Architecture, StateFlow & Data (UDF, side-effects matrix, Room/FTS5, SQLCipher vaults, WorkManager)
+- Pack 5: Testing, ADB QA & Release (Compose UI tests, ADB commands, 16 KB alignment, R8, Free/Pro flavors)
+- Pack 6: Material 3 Theming & Adaptive (surface ladder, Dark/Tactical/Red Night themes, tokens, WindowSizeClass)
+- Pack 7: AI, Voice & Hardware Quick-Peek (visual diagrams for GGUF LLM, PTT voice, sensors, CameraX, BLE mesh)
+- Pack 8: Visual UI Wireframe Gallery (18 mini wireframes of bars, sheets, dialogs, chips, cards, orbs)
+- Pack 9: Full-Screen Archetypes Gallery (12 complete phone screen blueprints — Dashboard, Map HUD, Studio, Chat)
+- Pack 10: Master Index & Prompt-Builder (A–Z cross-pack lookup, fill-in-the-blank UI spec prompts)
+
+### Fit
+
+- The entire UI surface is Compose: `app/build.gradle.kts` pins `compose-bom 2024.12.01`, `material3`, `activity-compose 1.9.3`, `buildFeatures { compose = true }`. All four screens are Compose — `ui/ReaderScreen.kt`, `ui/LibraryScreen.kt`, `ui/ComicViewport.kt`, `ui/SettingsSheet.kt`.
+- Pack 4 (architecture / StateFlow / offline data) is the most-used: `ReaderScreen.kt` binds a virtualized `LazyColumn` to `roomBridge.activePreset.collectAsState()`, and `domain/Contracts.kt` is StateFlow throughout (`AudioMixerEngine.isPlaying`/`voiceRms`, `EntitlementProvider.tier`/`trialDaysRemaining`). The two-database SQLite + FTS5 offline store behind it is Pack 4's data half.
+- Pack 5 (testing / ADB QA / release hardening) maps to the 28 JVM tests in `app/src/test/` (6 test files, incl. `GodotRoomBridgeTest`, `SchemaInitTest`, `Wo003ImportTest`) — but live CI does not run them (see Corrections). The book's 16 KB / R8 / Free-Pro-flavor material matches the repo's release config (`isMinifyEnabled = true`, `useLegacyPackaging = false`, single free flavor so far).
+- Pack 6 (M3 theming) covers the Settings sheet's Minimal Mode + 3 room presets (`ui/SettingsSheet.kt`, `godot/RoomPresets.kt`); Pack 1 covers the reader/library screen architecture itself.
+
+### Corrections
+
+- README line 29 overstates the CI gates: it says `ci.yml` covers "secret scan, schema, unit tests, APK". Verified live: `.github/workflows/ci.yml` runs only the secret-scan grep and the schema/manifest validation. The 28 JVM tests exist; CI does not run them, and no APK is built. (Audit flag 2; Pack 5's release-hardening material assumes gates that do not exist yet.)
+
+### Decisions for Glenn
+
+- None in this pass. No open call is gated on this book — it documents the UI surface already shipped.
+
+---
+
