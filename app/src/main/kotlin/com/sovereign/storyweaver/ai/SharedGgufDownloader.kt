@@ -37,6 +37,49 @@ object SharedGgufDownloaderLogic {
     fun isTempFile(name: String?): Boolean = name != null && name.endsWith(".tmp", ignoreCase = true)
 
     /**
+     * Free-space gate (SPEC D6, spec value — do not change the number in a
+     * PR): free space must be at least [FREE_SPACE_MULTIPLIER]× the model
+     * size, because the transient holds both the cache temp and the copy into
+     * the shared folder. Glenn can change the multiplier.
+     */
+    const val FREE_SPACE_MULTIPLIER = 2L
+
+    /** Outcome of the free-space gate for a download. */
+    sealed interface FreeSpaceGate {
+        /** Free space covers the transient: the download may start. */
+        data class Allowed(val neededBytes: Long, val availableBytes: Long) : FreeSpaceGate
+        /** Free space is short: block with a message naming needed and available. */
+        data class Blocked(val neededBytes: Long, val availableBytes: Long) : FreeSpaceGate
+    }
+
+    /**
+     * The free-space gate for downloading a model of [modelBytes] with
+     * [freeBytes] free. Allowed only when the model size is positive and
+     * free space is at least 2× the model size.
+     */
+    fun freeSpaceGate(freeBytes: Long, modelBytes: Long): FreeSpaceGate {
+        val allowed = modelBytes > 0 && modelBytes <= Long.MAX_VALUE / FREE_SPACE_MULTIPLIER &&
+            freeBytes >= modelBytes * FREE_SPACE_MULTIPLIER
+        val needed = if (modelBytes > 0 && modelBytes <= Long.MAX_VALUE / FREE_SPACE_MULTIPLIER) {
+            modelBytes * FREE_SPACE_MULTIPLIER
+        } else {
+            Long.MAX_VALUE
+        }
+        return if (allowed) FreeSpaceGate.Allowed(needed, freeBytes)
+        else FreeSpaceGate.Blocked(needed, freeBytes)
+    }
+
+    /** Human-readable size for gate messages (B / KB / MB / GB, one decimal). */
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024) return "%.1f KB".format(kb)
+        val mb = kb / 1024.0
+        if (mb < 1024) return "%.1f MB".format(mb)
+        return "%.2f GB".format(mb / 1024.0)
+    }
+
+    /**
      * The hash verdict for a finished download. [computed] is the lowercase
      * hex SHA-256 of the temp file (null when it could not be computed).
      * [expected] is the catalog hash. Anything other than an exact match
@@ -76,13 +119,17 @@ object SharedGgufDownloaderLogic {
  */
 class SharedGgufDownloader(
     private val context: Context,
-    private val store: SharedGgufStore
+    private val store: SharedGgufStore,
+    /** Free space in bytes (usually free /data space): the D6 gate reads it before every download. */
+    private val freeBytes: () -> Long = { 0L }
 ) {
     /**
      * Downloads [entry] into the shared folder and returns its [SharedModelInfo].
      * Throws [IllegalArgumentException] for an unpinned entry,
      * [IllegalStateException] when the folder/grant is missing, the network
-     * fails, or the hash mismatches (temp file deleted in all failure cases),
+     * fails, the hash mismatches (temp file deleted in all failure cases),
+     * or the free-space gate blocks (D6: free space must be ≥ 2× the model
+     * size; the message names the space needed and the space available),
      * and [CancellationException] when [isCancelled] turns true mid-download
      * (temp file deleted). [onProgress] is invoked on the IO dispatcher.
      */
@@ -95,6 +142,15 @@ class SharedGgufDownloader(
         val expectedSha256 = entry.expectedSha256
         require(sourceUrl.isNotBlank()) { "No verified download URL pinned for ${entry.name}." }
         require(expectedSha256 != null) { "No verified SHA-256 pinned for ${entry.name}." }
+        when (val gate = SharedGgufDownloaderLogic.freeSpaceGate(freeBytes(), entry.approxBytes)) {
+            is SharedGgufDownloaderLogic.FreeSpaceGate.Blocked -> throw IllegalStateException(
+                "Not enough free space to download ${entry.name}: needs " +
+                    "${SharedGgufDownloaderLogic.formatBytes(gate.neededBytes)} free " +
+                    "(2× the ${SharedGgufDownloaderLogic.formatBytes(entry.approxBytes)} model), " +
+                    "${SharedGgufDownloaderLogic.formatBytes(gate.availableBytes)} available."
+            )
+            is SharedGgufDownloaderLogic.FreeSpaceGate.Allowed -> Unit
+        }
         val folder = store.storeFolder()
             ?: throw IllegalStateException("Shared model folder is not set up.")
         val tempName = SharedGgufDownloaderLogic.tempFileName(entry.file)
@@ -135,7 +191,10 @@ class SharedGgufDownloader(
                         store.readIndex(), info, verdict.sha256, now, context.packageName,
                         addedBy = context.packageName
                     )
-                    runCatching { store.writeIndex(updated) }
+                    // Merge-on-read publish (SPEC D12): the app that downloads
+                    // the model writes the entry; other apps' entries written
+                    // since the read are preserved.
+                    runCatching { store.publishIndexUpdate(updated) }
                     info
                 }
                 is DownloadVerification.Mismatch -> {

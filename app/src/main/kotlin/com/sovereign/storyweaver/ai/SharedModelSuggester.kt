@@ -40,6 +40,21 @@ object SharedModelSuggester {
     fun estimatedRamBytes(paramsB: Double): Long =
         (paramsB * BYTES_PER_BILLION_PARAMS + KV_RESERVE_BYTES).toLong()
 
+    /**
+     * Whether a model of [paramsB] billion params fits [hardware] (SPEC §6):
+     * paramsB is positive, at most the tier cap, and estimated RAM is at most
+     * half of total RAM. The tier cap is what keeps a 3B model off a 4 GB
+     * phone. Also used per-model for the missing-model list (SPEC D14).
+     */
+    fun fitsModel(hardware: StoryWeaverHardware, paramsB: Double): Boolean {
+        val tier = HardwareTierAdvisor.advise(hardware).tier ?: return false
+        val cap = when (tier) {
+            StoryWeaverModelTier.LITE_1B_Q4 -> LITE_MAX_PARAMS_B
+            StoryWeaverModelTier.STANDARD_3B_Q4 -> STANDARD_MAX_PARAMS_B
+        }
+        return paramsB > 0 && paramsB <= cap && estimatedRamBytes(paramsB) <= hardware.totalRamBytes / 2
+    }
+
     fun suggest(
         hardware: StoryWeaverHardware,
         present: List<SharedModelInfo>,
@@ -53,8 +68,7 @@ object SharedModelSuggester {
             StoryWeaverModelTier.STANDARD_3B_Q4 -> STANDARD_MAX_PARAMS_B
         }
         val ramLimit = hardware.totalRamBytes / 2
-        fun fits(paramsB: Double): Boolean =
-            paramsB > 0 && paramsB <= cap && estimatedRamBytes(paramsB) <= ramLimit
+        fun fits(paramsB: Double): Boolean = fitsModel(hardware, paramsB)
 
         val fittingPresent = present
             .filter { it.recognized && it.verified && fits(it.paramsB) }

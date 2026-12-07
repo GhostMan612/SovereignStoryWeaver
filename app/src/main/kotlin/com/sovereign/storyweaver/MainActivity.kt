@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
@@ -40,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.sovereign.storyweaver.audio.MixerGains
 import com.sovereign.storyweaver.audio.PlaybackCoordinator
+import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.SafBookImporter
@@ -707,7 +710,7 @@ class MainActivity : FragmentActivity() {
                                 ggufFolderPicked = storagePrefs.ggufFolderUri != null,
                             ),
                             onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
-                            onPickGgufFolder = { ggufFolderLauncher.launch(null) },
+                            onPickGgufFolder = { ggufFolderLauncher.launch(canonicalGgufFolderUri()) },
                             showDebugTrialToggle = BuildConfig.DEBUG,
                             simulatedTrialActive = simulatedTrial,
                             onSimulatedTrialChange = { simulated ->
@@ -724,7 +727,7 @@ class MainActivity : FragmentActivity() {
                                     ggufFolderPicked = storagePrefs.ggufFolderUri != null,
                                 ),
                                 onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
-                                onPickGgufFolder = { ggufFolderLauncher.launch(null) },
+                                onPickGgufFolder = { ggufFolderLauncher.launch(canonicalGgufFolderUri()) },
                                 onDismiss = { showStorageOnboarding = false },
                             )
                         }
@@ -733,6 +736,21 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    /**
+     * Convergence hint (SPEC D9): the document URI of the canonical shared
+     * model folder, passed as the picker input so `OpenDocumentTree` puts it
+     * in `EXTRA_INITIAL_URI` and the picker opens at
+     * `Documents/.Sovereign_GGUFs` when the folder exists. A display hint
+     * only — it grants nothing, does not force the pick, and does not
+     * validate that the user picked the same folder. Device leg T1 confirms
+     * the exact URI and the not-yet-created-folder case.
+     */
+    private fun canonicalGgufFolderUri(): Uri =
+        DocumentsContract.buildDocumentUri(
+            SharedGgufStoreLogic.EXTERNAL_STORAGE_AUTHORITY,
+            com.sovereign.storyweaver.ai.SHARED_GGUF_CANONICAL_DOCUMENT_ID
+        )
 
     /** Deterministic WO-002 startup check: every manifest preset must resolve (scene in exported pack). */
     private fun validateRoomManifest(): List<String> =
