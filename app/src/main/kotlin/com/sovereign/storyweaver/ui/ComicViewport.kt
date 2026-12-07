@@ -1,8 +1,21 @@
+/*
+ * Copyright 2026 GhostMan612 (SovereignStoryWeaver)
+ *
+ * Strip rendering adapted from Mihon (https://github.com/mihonapp/mihon),
+ * app/src/main/java/eu/kanade/tachiyomi/data/coil/ImageDecoder.kt
+ * (main 3ba8b8d8), licensed under the Apache License, Version 2.0.
+ * See NOTICE for the full attribution. Mihon's native
+ * ca.mpreg.imagedecoder frame path was NOT adopted (license unverified);
+ * strips are cut with BitmapRegionDecoder instead — see
+ * data/StripPlan.kt for the ported geometry. Only on-screen strips are
+ * decoded and uploaded to the GPU; a page never exists as one bitmap.
+ */
+
 package com.sovereign.storyweaver.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.LruCache
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,21 +50,29 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.sovereign.storyweaver.data.ImageDownsampling
+import com.sovereign.storyweaver.data.StripPlan
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Bounded page cache (WO-003 zero-OOM): ~24 MB of sampled bitmaps, LRU-evicted. */
-private val pageCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(24 * 1024) {
-    override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
-}
+/** Bounded strip cache (WO-003 zero-OOM, now per strip): ~24 MB, LRU-evicted. */
+private val pageCache: android.util.LruCache<String, Bitmap> =
+    object : android.util.LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+/** Mihon's stripDecodes Semaphore(1): at most one strip decode at a time. */
+private val stripDecodes = Semaphore(StripPlan.STRIP_DECODE_PERMITS)
 
 /**
- * WO-003 comic viewport: virtualized page list behind translucent chrome.
- * Pages decode downsampled to the view width on Dispatchers.IO (bounds-only
- * first pass + inSampleSize + final scale to target width) — a full-res
- * bitmap is never held, and the LruCache caps retained pages.
+ * WO-003 comic viewport, strip-decoded (copy-A A1): virtualized page list
+ * behind translucent chrome. Each page is cut into strips of about 4 MB
+ * ([StripPlan]); only the strips on screen are region-decoded (bounds-only
+ * first pass + power-of-two inSampleSize + scale to the strip width) on
+ * Dispatchers.IO. A full-res page bitmap is never held, and the LruCache
+ * caps retained strips at ~24 MB.
  */
 @Composable
 fun ComicViewport(
@@ -113,7 +134,7 @@ fun ComicViewport(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(pages, key = { _, file -> file.absolutePath }) { index, file ->
-                    ComicPageImage(
+                    ComicPageStrips(
                         file = file,
                         highlighted = index == cursorPage,
                         modifier = Modifier.clickable { onPageTap(index) }
@@ -125,12 +146,11 @@ fun ComicViewport(
 }
 
 @Composable
-private fun ComicPageImage(
+private fun ComicPageStrips(
     file: File,
     highlighted: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var aspect by remember(file) { mutableStateOf(0.7f) } // width/height placeholder
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -145,60 +165,126 @@ private fun ComicPageImage(
     ) {
         val density = LocalDensity.current
         val targetWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceAtLeast(1)
-        val bitmap by produceState<ImageBitmap?>(initialValue = null, file, targetWidthPx) {
-            value = withContext(Dispatchers.IO) { decodeSampled(file, targetWidthPx) }
-                ?.also { decoded ->
-                    // Modifier.aspectRatio takes width/height (source 800x1200 -> 0.667).
-                    aspect = if (decoded.height > 0) decoded.width.toFloat() / decoded.height else 1.4f
-                }
-                ?.asImageBitmap()
+        // Bounds pass only: plan the strips, then decode each on demand.
+        val plan by produceState<StripPlan.Plan?>(initialValue = null, file, targetWidthPx) {
+            value = withContext(Dispatchers.IO) { planFor(file, targetWidthPx) }
         }
-        val current = bitmap
-        if (current != null) {
-            Image(
-                bitmap = current,
-                contentDescription = "Comic page",
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(aspect)
-            )
-        } else {
+        val currentPlan = plan
+        if (currentPlan == null) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(aspect)
+                    .aspectRatio(0.7f)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Text("Loading page…", style = MaterialTheme.typography.bodySmall)
             }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                currentPlan.strips.forEach { strip ->
+                    ComicStripImage(file = file, plan = currentPlan, strip = strip)
+                }
+            }
         }
     }
 }
 
-/** Bounds pass → power-of-two sample → scale to target width. Cached by path+width. */
-private fun decodeSampled(file: File, targetWidthPx: Int): Bitmap? {
-    val cacheKey = "${file.absolutePath}@${targetWidthPx}"
-    pageCache.get(cacheKey)?.let { return it }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    val reqHeight = (targetWidthPx * 3).coerceAtLeast(1)
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = ImageDownsampling.calculateInSampleSize(
-            bounds.outWidth, bounds.outHeight, targetWidthPx, reqHeight
-        )
+@Composable
+private fun ComicStripImage(
+    file: File,
+    plan: StripPlan.Plan,
+    strip: StripPlan.Strip,
+    modifier: Modifier = Modifier
+) {
+    var aspect by remember(file, strip.index) {
+        mutableStateOf(plan.stripWidth.toFloat() / strip.displayHeight.coerceAtLeast(1))
     }
-    val sampled = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
-    val result = if (sampled.width > targetWidthPx) {
-        val targetHeight = (sampled.height * targetWidthPx / sampled.width).coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(sampled, targetWidthPx, targetHeight, true)
-        if (scaled !== sampled) sampled.recycle()
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, file, plan, strip.index) {
+        value = withContext(Dispatchers.IO) { decodeStrip(file, plan, strip) }
+            ?.also { decoded ->
+                aspect = if (decoded.height > 0) decoded.width.toFloat() / decoded.height else aspect
+            }
+            ?.asImageBitmap()
+    }
+    val current = bitmap
+    if (current != null) {
+        Image(
+            bitmap = current,
+            contentDescription = "Comic page strip ${strip.index + 1} of ${plan.strips.size}",
+            contentScale = ContentScale.FillWidth,
+            modifier = modifier
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+        )
+    } else {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Loading strip…", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Bounds-only pass: page dimensions without decoding any pixels. */
+private fun planFor(file: File, targetWidthPx: Int): StripPlan.Plan? {
+    val decoder = runCatching { BitmapRegionDecoder.newInstance(file.absolutePath, false) }
+        .getOrNull() ?: return null
+    return decoder.use {
+        if (it.width <= 0 || it.height <= 0) return null
+        val reqHeight = (targetWidthPx * 3).coerceAtLeast(1)
+        StripPlan.compute(it.width, it.height, targetWidthPx, reqHeight)
+    }
+}
+
+/**
+ * Region-decodes one strip: the strip's rows in *source* coordinates
+ * (decodeRegion takes the rect in full-res pixels and applies
+ * inSampleSize itself), then scales the band to the strip width —
+ * Mihon's matrix scale, via createScaledBitmap. Cached by path+width+
+ * strip index. Guarded by [stripDecodes], as in Mihon.
+ */
+private suspend fun decodeStrip(
+    file: File,
+    plan: StripPlan.Plan,
+    strip: StripPlan.Strip,
+): Bitmap? {
+    val cacheKey = "${file.absolutePath}@${plan.stripWidth}#${strip.index}"
+    pageCache.get(cacheKey)?.let { return it }
+    val topSrc = strip.top * plan.sampleSize
+    val bottomSrc = minOf((strip.top + strip.height) * plan.sampleSize, plan.sourceHeight)
+    if (bottomSrc <= topSrc) return null
+    val band = stripDecodes.withPermit {
+        withContext(Dispatchers.IO) {
+            val decoder = runCatching {
+                BitmapRegionDecoder.newInstance(file.absolutePath, false)
+            }.getOrNull() ?: return@withContext null
+            decoder.use {
+                val options = BitmapFactoryOptions(plan.sampleSize)
+                it.decodeRegion(
+                    Rect(0, topSrc, plan.sourceWidth, bottomSrc),
+                    options,
+                )
+            }
+        }
+    } ?: return null
+    // Scale the band to the strip width (never narrower than the view, never
+    // wider than MAX_STRIP_WIDTH); skip the copy when already exact.
+    val result = if (band.width != plan.stripWidth) {
+        val targetHeight = (band.height * plan.stripWidth / band.width).coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(band, plan.stripWidth, targetHeight, true)
+        if (scaled !== band) band.recycle()
         scaled
     } else {
-        sampled
+        band
     }
     pageCache.put(cacheKey, result)
     return result
 }
+
+private fun BitmapFactoryOptions(sampleSize: Int) =
+    android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
