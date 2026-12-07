@@ -114,3 +114,11 @@ library is BSD-2-Clause (see libarchive COPYING).
   resolution, per-title flags) is applied to the current strip-decoded
   ComicViewport/ReaderScreen/MainActivity, not the branch's pre-WO-004
   whole-page versions.
+- D6 brightness-as-dimming-overlay: app/src/main/java/eu/kanade/presentation/
+  reader/ReaderContentOverlay.kt (black rect alpha = |brightness|/100 for
+  brightness < 0; optional color rect with blend mode), adapted into
+  ui/ReaderDimming.kt (pure-Kotlin alpha math) + ReaderDimmingOverlay in
+  ui/ReaderScreen.kt (brightness param, default 0 = no dimming). Rebase
+  note: hand-rebased onto main's D5/A4 text reader — only the D6 additions
+  were applied; the branch's pre-D1 ReaderScreen (no tap zones, no theme,
+  no mode selector) was not replayed.
