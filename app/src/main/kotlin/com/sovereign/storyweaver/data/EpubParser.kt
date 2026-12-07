@@ -1,5 +1,6 @@
 package com.sovereign.storyweaver.data
 
+import com.sovereign.storyweaver.domain.ReadingProgress
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
@@ -127,3 +128,141 @@ object EpubParser {
         URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
     }.getOrDefault(value)
 }
+
+/**
+ * Copy-C C3: word-cursor reading position (clean-room from FBReader
+ * `zlibrary/text/view/ZLTextView.java` + `ZLTextWordCursor.java` and
+ * `SQLiteBooksDatabase.java` (`BookState` paragraph/word/char +
+ * `BookReadingProgress` numerator/denominator), GPL-2.0-or-later —
+ * IDEAS-ONLY).
+ *
+ * What was taken is the *shape* — one coordinate system for reading,
+ * narration, resume, scrub and Q&A anchors — not FBReader's pagination
+ * engine. StoryWeaver's cursor is paragraph/word/char inside the
+ * sentence the reader is on, plus a progress numerator/denominator
+ * (sentences read / total sentences, FBReader's `BookReadingProgress`
+ * shape), all anchored to the same `global_order` the FTS5 spoiler
+ * barrier already uses. The word cursor is the position type the
+ * narration plugin seam ([ReaderPlugin]) and the scrub/Q&A callers share;
+ * [ReadingPosition] is its persistence-friendly form, and
+ * [com.sovereign.storyweaver.domain.ReadingProgress] carries the same
+ * fields as primitives so the domain layer never imports this file.
+ *
+ * Comics carry no word cursor: their [ReadingPosition] sets [pageIdx]
+ * instead (a page is the position), and `wordCursor` stays null.
+ */
+data class WordCursor(val paragraphIdx: Int, val wordIdx: Int, val charIdx: Int) {
+    init {
+        require(paragraphIdx >= 0) { "paragraphIdx must be >= 0" }
+        require(wordIdx >= 0) { "wordIdx must be >= 0" }
+        require(charIdx >= 0) { "charIdx must be >= 0" }
+    }
+
+    companion object {
+        /** Cursor at the first word of a paragraph. */
+        fun startOf(paragraphIdx: Int): WordCursor = WordCursor(paragraphIdx, 0, 0)
+
+        /** Words of one sentence (whitespace split, empties dropped). */
+        fun wordsIn(sentenceText: String): List<String> =
+            sentenceText.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    }
+
+    /** True when this cursor lands on a real word/char inside [sentenceText]. */
+    fun isWithin(sentenceText: String): Boolean {
+        val words = wordsIn(sentenceText)
+        if (wordIdx >= words.size) return false
+        return charIdx <= words[wordIdx].length
+    }
+}
+
+/**
+ * One reading position, shared by narration, scrub and Q&A.
+ * [globalOrder] is the spoiler-gate anchor (same value as
+ * `reading_progress.current_global_order`); [progressNumerator] /
+ * [progressDenominator] are sentences read / total sentences (0/0 when
+ * the total is unknown — never a fabricated fraction).
+ */
+data class ReadingPosition(
+    val bookId: String,
+    val globalOrder: Int,
+    val sentenceId: String,
+    val wordCursor: WordCursor?,
+    val pageIdx: Int?,
+    val progressNumerator: Int,
+    val progressDenominator: Int
+) {
+    val progressFraction: Float
+        get() = if (progressDenominator > 0) {
+            progressNumerator.coerceIn(0, progressDenominator).toFloat() / progressDenominator
+        } else 0f
+
+    /** Persistable form (playback offset is audio state, not position — callers pass it in). */
+    fun toReadingProgress(playbackOffsetMs: Long = 0L): com.sovereign.storyweaver.domain.ReadingProgress =
+        com.sovereign.storyweaver.domain.ReadingProgress(
+            bookId = bookId,
+            currentGlobalOrder = globalOrder,
+            currentSentenceId = sentenceId,
+            playbackOffsetMs = playbackOffsetMs,
+            paragraphIdx = wordCursor?.paragraphIdx ?: 0,
+            wordIdx = wordCursor?.wordIdx ?: 0,
+            charIdx = wordCursor?.charIdx ?: 0,
+            progressNumerator = progressNumerator,
+            progressDenominator = progressDenominator
+        )
+
+    companion object {
+        /** Position at the start of one sentence; numerator is 1-based sentences read. */
+        fun forSentence(
+            bookId: String,
+            globalOrder: Int,
+            sentenceId: String,
+            paragraphIdx: Int,
+            totalSentences: Int
+        ): ReadingPosition = ReadingPosition(
+            bookId = bookId,
+            globalOrder = globalOrder,
+            sentenceId = sentenceId,
+            wordCursor = WordCursor.startOf(paragraphIdx),
+            pageIdx = null,
+            progressNumerator = globalOrder + 1,
+            progressDenominator = totalSentences
+        )
+
+        /** Position on a comic page (no word cursor — the page is the position). */
+        fun forComicPage(
+            bookId: String,
+            pageIdx: Int,
+            totalPages: Int
+        ): ReadingPosition = ReadingPosition(
+            bookId = bookId,
+            globalOrder = pageIdx,
+            sentenceId = "page:$pageIdx",
+            wordCursor = null,
+            pageIdx = pageIdx,
+            progressNumerator = pageIdx + 1,
+            progressDenominator = totalPages
+        )
+    }
+}
+
+/**
+ * Rebuilds the word cursor a [ReadingProgress] row persisted.
+ * Null for the sentence start: (0, 0, 0) doubles as "no cursor" because
+ * both mean "start of the sentence", and legacy rows (pre-cursor) also
+ * read as 0s. Callers that need "start of sentence" use
+ * [WordCursor.startOf] with the sentence's paragraph.
+ */
+fun ReadingProgress.toWordCursor(): WordCursor? =
+    if (paragraphIdx == 0 && wordIdx == 0 && charIdx == 0) null
+    else WordCursor(paragraphIdx, wordIdx, charIdx)
+
+/** Rebuilds the shared position type from a persisted progress row. */
+fun ReadingProgress.toReadingPosition(): ReadingPosition = ReadingPosition(
+    bookId = bookId,
+    globalOrder = currentGlobalOrder,
+    sentenceId = currentSentenceId,
+    wordCursor = toWordCursor(),
+    pageIdx = null,
+    progressNumerator = progressNumerator,
+    progressDenominator = progressDenominator
+)

@@ -15,6 +15,31 @@ class UserStateDatabase(
 ) {
     fun ensureSchema() {
         schemaStatements.forEach { sql.execute(it) }
+        migrateReadingProgressColumns()
+    }
+
+    /**
+     * Copy-C C3: additive migration for pre-existing user_state.db files.
+     * ensureSchema's CREATE TABLE IF NOT EXISTS is a no-op for an existing
+     * table, so the word-cursor columns are added here when missing
+     * (defaults 0 = sentence start / unknown progress). Fresh installs get
+     * the columns from schema/user_state_v1.sql directly. Uses the
+     * table-valued pragma form (a plain SELECT) so it works on both the
+     * JVM sqlite-jdbc executor and the AndroidX bundled driver.
+     */
+    private fun migrateReadingProgressColumns() {
+        val existing = sql.query("SELECT name FROM pragma_table_info('reading_progress')")
+            .mapNotNull { it["name"] as? String }.toSet()
+        val missing = listOf(
+            "paragraph_idx" to "INTEGER NOT NULL DEFAULT 0",
+            "word_idx" to "INTEGER NOT NULL DEFAULT 0",
+            "char_idx" to "INTEGER NOT NULL DEFAULT 0",
+            "progress_numerator" to "INTEGER NOT NULL DEFAULT 0",
+            "progress_denominator" to "INTEGER NOT NULL DEFAULT 0"
+        ).filter { (name, _) -> name !in existing }
+        missing.forEach { (name, ddl) ->
+            sql.execute("ALTER TABLE reading_progress ADD COLUMN $name $ddl")
+        }
     }
 
     /** Per-book reader settings (copy-A A4): Mihon viewerFlags/chapterFlags in user_state.db. */
@@ -23,7 +48,8 @@ class UserStateDatabase(
     fun readingProgress(bookId: String): ReadingProgress? {
         val rows = sql.query(
             """
-            SELECT current_global_order, current_sentence_id, playback_offset_ms
+            SELECT current_global_order, current_sentence_id, playback_offset_ms,
+                   paragraph_idx, word_idx, char_idx, progress_numerator, progress_denominator
             FROM reading_progress WHERE book_id = ?
             """.trimIndent(),
             listOf(bookId)
@@ -34,7 +60,12 @@ class UserStateDatabase(
             bookId = bookId,
             currentGlobalOrder = row.intAt("current_global_order"),
             currentSentenceId = row.stringAt("current_sentence_id"),
-            playbackOffsetMs = row.longAt("playback_offset_ms")
+            playbackOffsetMs = row.longAt("playback_offset_ms"),
+            paragraphIdx = row.intAt("paragraph_idx"),
+            wordIdx = row.intAt("word_idx"),
+            charIdx = row.intAt("char_idx"),
+            progressNumerator = row.intAt("progress_numerator"),
+            progressDenominator = row.intAt("progress_denominator")
         )
     }
 
@@ -61,7 +92,8 @@ class UserStateDatabase(
     fun allProgress(): List<ReadingProgress> =
         sql.query(
             """
-            SELECT book_id, current_global_order, current_sentence_id, playback_offset_ms
+            SELECT book_id, current_global_order, current_sentence_id, playback_offset_ms,
+                   paragraph_idx, word_idx, char_idx, progress_numerator, progress_denominator
             FROM reading_progress
             """.trimIndent()
         ).map { row ->
@@ -69,7 +101,12 @@ class UserStateDatabase(
                 bookId = row.stringAt("book_id"),
                 currentGlobalOrder = row.intAt("current_global_order"),
                 currentSentenceId = row.stringAt("current_sentence_id"),
-                playbackOffsetMs = row.longAt("playback_offset_ms")
+                playbackOffsetMs = row.longAt("playback_offset_ms"),
+                paragraphIdx = row.intAt("paragraph_idx"),
+                wordIdx = row.intAt("word_idx"),
+                charIdx = row.intAt("char_idx"),
+                progressNumerator = row.intAt("progress_numerator"),
+                progressDenominator = row.intAt("progress_denominator")
             )
         }
 
@@ -77,12 +114,19 @@ class UserStateDatabase(
         sql.execute(
             """
             INSERT INTO reading_progress
-                (book_id, current_global_order, current_sentence_id, playback_offset_ms, updated_at_epoch_ms)
-            VALUES (?, ?, ?, ?, ?)
+                (book_id, current_global_order, current_sentence_id, playback_offset_ms,
+                 paragraph_idx, word_idx, char_idx, progress_numerator, progress_denominator,
+                 updated_at_epoch_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(book_id) DO UPDATE SET
                 current_global_order = excluded.current_global_order,
                 current_sentence_id = excluded.current_sentence_id,
                 playback_offset_ms = excluded.playback_offset_ms,
+                paragraph_idx = excluded.paragraph_idx,
+                word_idx = excluded.word_idx,
+                char_idx = excluded.char_idx,
+                progress_numerator = excluded.progress_numerator,
+                progress_denominator = excluded.progress_denominator,
                 updated_at_epoch_ms = excluded.updated_at_epoch_ms
             """.trimIndent(),
             listOf(
@@ -90,6 +134,11 @@ class UserStateDatabase(
                 progress.currentGlobalOrder,
                 progress.currentSentenceId,
                 progress.playbackOffsetMs,
+                progress.paragraphIdx,
+                progress.wordIdx,
+                progress.charIdx,
+                progress.progressNumerator,
+                progress.progressDenominator,
                 System.currentTimeMillis()
             )
         )
