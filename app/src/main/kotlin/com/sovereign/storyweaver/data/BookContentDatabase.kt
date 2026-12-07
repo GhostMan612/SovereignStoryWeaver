@@ -69,6 +69,7 @@ class BookContentDatabase(
             )
             var order = 0
             val chapterRows = mutableListOf<ChapterRange>()
+            val orderedSentences = mutableListOf<Pair<Int, String>>()
             parsed.chapters.forEachIndexed { chapterIdx, chapter ->
                 val startOrder = order
                 chapter.paragraphs.forEachIndexed { paragraphIdx, sentences ->
@@ -83,6 +84,7 @@ class BookContentDatabase(
                             """.trimIndent(),
                             listOf(bookId, order, chapterIdx, paragraphIdx, sentenceId, text)
                         )
+                        orderedSentences += order to text
                         order++
                     }
                     // One FTS chunk per paragraph; end_order is the spoiler-gate anchor.
@@ -103,6 +105,10 @@ class BookContentDatabase(
                     listOf(bookId, range.chapterIdx, range.title, range.startOrder, range.endOrder)
                 )
             }
+            // M-07: populate entity_facts in the same transaction so the
+            // unseen-entity spoiler trap is live on every imported book.
+            // (Re-import early-returns above, so facts are never duplicated.)
+            insertEntityFacts(bookId, EntityIndex.extractEntities(orderedSentences))
             // Copy-C C2: build the X-Ray entity index at import, in the same
             // transaction (structured metadata tables only; never touches
             // chunks_fts). Uses the non-transactional build: opening a second
@@ -111,6 +117,22 @@ class BookContentDatabase(
             // Comics have no sentences and skip this path.
             EntityIndexStore(sql).buildForBookInTransaction(bookId)
             total
+        }
+    }
+
+    /**
+     * M-07: inserts [facts] for [bookId] (callers run inside the import
+     * transaction). `fact_text` is the first-mention sentence.
+     */
+    fun insertEntityFacts(bookId: String, facts: List<EntityFact>) {
+        facts.forEach { fact ->
+            sql.execute(
+                """
+                INSERT INTO entity_facts (book_id, entity_key, display_name, fact_text, source_order)
+                VALUES (?, ?, ?, ?, ?)
+                """.trimIndent(),
+                listOf(bookId, fact.entityKey, fact.displayName, fact.factText, fact.sourceOrder)
+            )
         }
     }
 
