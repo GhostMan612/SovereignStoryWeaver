@@ -131,3 +131,40 @@ PRs are verified against that workflow only.
 
 ---
 
+## Spoiler-Safe Literary RAG & Strict Grounding Guardrails (10-Pack)
+
+- **File:** `docs/handbooks/spoiler_safe_literary_rag_strict_grounding_complete_masterbook.pdf` — 405,092 bytes, 11 pages, SHA-256 `4ed463ed30d3580f…` (full: `4ed463ed30d3580f078487275da57025c9e8d30c465dca75e9a9caaecbdd6dfd`)
+- **Source:** Google Drive folder `coding cheat sheets`, file id `177RR7lbW0gDwa9MSfIi8mx2cr6VqCyB2` (downloaded 6 Dec 2026, byte count verified exact)
+- **Rank:** #4 in the StoryWeaver gap audit — Pack 1 is the shipped FTS5 spoiler gate; Packs 3, 5, 10 are the production RAG the blueprint promises.
+
+### Pack map
+
+- Pack 1: Position-Gated SQLite Retrieval Architecture — shipped (FTS5 + SQL barrier).
+- Pack 2: Literary Chunking & Scene-Aware Overlapping — chunk tables shipped; scene-aware overlap not yet.
+- Pack 3: Hybrid Retrieval: FTS5 + sqlite-vec RRF Fusion — future; FTS5-only today.
+- Pack 4: Strict Text-Only Grounding & Refusal Prompting — SQL barrier shipped; prompt layer not built.
+- Pack 5: Chapter-Scoped Character & Entity State Ledger — future; no entity ledger in code.
+- Pack 6: Progressive 'Previously On...' Recap Engine — future; no recap code.
+- Pack 7: Context-Aware Vocabulary & Lore Lookup — future; no lore lookup.
+- Pack 8: Multi-Turn Voice Q&A Memory & Context Pruning — future; no Q&A memory.
+- Pack 9: Post-Generation Grounding Audit & Citation Check — future; no audit step in code.
+- Pack 10: Anti-Spoiler & Grounding Evaluation Harness — future; no eval harness or CI gate.
+
+### Fit (verified against live main `cc125a8`)
+
+- Pack 1: the hard invariant is the contract — `SpoilerSafeRagEngine.searchUpToCursor(bookId, query, currentGlobalOrder, limit)` with "every returned hit MUST satisfy `hit.endOrder <= currentGlobalOrder`" — `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:35–45`; enforced in SQL, never by prompt — `WHERE chunks_fts MATCH ? AND c.book_id = ? AND c.end_order <= ?` — `data/SqliteFts5RagEngine.kt:36–38`, with query sanitization at `:24` and a defensive in-code filter as second line.
+- Pack 2: chunk retrieval joins `chunks_fts` to `book_chunks` returning `chunk_id`, `chapter_idx`, `start_order`, `end_order`, `text`, `rank` — `data/SqliteFts5RagEngine.kt:28–35`.
+- Pack 3: hybrid RRF is blueprint-future only — code search for `sqlite-vec` hits only `docs/ARCHITECTURE_BLUEPRINT.md` (the production-implementation column); no vector code on main.
+- Pack 4: grounding today is the SQL barrier alone; there is no LLM call, refusal prompt, or citation check in the shipped RAG path.
+- Pack 10: no eval harness exists, and the live CI could not run one — `.github/workflows/ci.yml` is secret-scan grep + schema/manifest validation only (full file verified).
+
+### Corrections
+
+- Pack 10 assumes CI scoring gates for the anti-spoiler eval harness. Live `.github/workflows/ci.yml` has no test job, no eval job, and no APK build at all — it runs only the secret-scan grep and the schema/manifest validation. The harness and its CI gate both still need building. No correction on Pack 1: the book's invariant ("`WHERE chunk_end_order <= :currentCursor` at the SQL layer — never as a post-hoc prompt hint") matches the shipped code exactly.
+
+### Decisions for Glenn
+
+- None for placement.
+
+---
+
