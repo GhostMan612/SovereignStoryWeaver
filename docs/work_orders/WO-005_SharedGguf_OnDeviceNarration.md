@@ -304,3 +304,67 @@ Windows `C:\` GGUF work; MANAGE_EXTERNAL_STORAGE.
   `libstoryweaver_llama.so` 16 KB alignment, and the Moto G fd-load leg are
   all laptop/CI-only, specced in §3 with exact commands. Nothing in this WO
   claims a device load that did not run.
+
+## Hardened status quo — global shared path (7 Dec 2026, SPEC D9–D14 + D6 gate)
+
+Glenn adopted the hardened status quo as the global shared-GGUF design
+(7 Dec 2026 ~16:06 CST); the deletion guard was decided separately
+(7 Dec 2026 ~16:13 CST, lease/refcount, 30-day stale). Built in
+`gguf-global-hardened-status-quo` on main `699b29d`. Root-path sweep before
+building: no surviving root-path reference anywhere in the repo
+(`"/storage/emulated/0/.Sovereign_GGUFs"` 0 hits; `ROOT_PATH`/`ROOT_FOLDER`/
+`getExternalStorageDirectory` 0 hits) — nothing to fix on that front.
+
+- **D9 convergence hint:** `MainActivity` launches the GGUF folder picker
+  with the canonical folder URI (`DocumentsContract.buildDocumentUri`,
+  `primary:Documents/.Sovereign_GGUFs`) so `OpenDocumentTree` puts it in
+  `EXTRA_INITIAL_URI`. Display hint only. Device leg T1 (exact URI +
+  not-yet-created-folder case) still open.
+- **D10 rename-resilient resolution:** the grant file now stores the folder's
+  document ID alongside the tree URI (two-line record, backward-compatible
+  with one-line files). `storeFolder()` resolves: stored tree URI, then the
+  tree URI rebuilt from the stored document ID, then name lookup under a
+  persisted ancestor grant. HONEST LIMIT: external-storage document IDs are
+  path-based, so a rename breaks the stored ID too, and this app holds no
+  parent grant to search by — a renamed folder is detected (`GrantState.MISSING`
+  + Models screen copy) and the user renames it back in Files and re-picks;
+  the store never creates a second folder. Device leg T7 proves that.
+- **D11 grant recovery:** `refresh()` first calls `recoverGrant()` — if no
+  grant is stored but the OS still lists a persisted grant for the folder
+  (exact canonical document-ID match, then root-name match), it is re-stored
+  instead of re-prompting. Device leg T2 (grant survival after data-clear)
+  still open.
+- **D12 index hardening:** `publishIndexUpdate()` merges on read before
+  writing (loader verify write-back, downloader entry write, lease refresh);
+  `rebuildIndex()` rescans the folder and rebuilds `models.json` from disk
+  (pure `rebuildFromScan`), wired to `rescanAndRebuildIndex()`.
+- **D13 deletion guard (DECIDED):** `leases` array in `models.json`
+  (`{package, file, last_open}`), one lease per (package, file), refreshed
+  on model open only via the loader seam. Live lease (opened within 30 days)
+  blocks deletion with a prompt naming the file and the leasing package;
+  stale lease does not block and is removed on delete; deleting the only copy
+  of a catalog entry needs explicit confirmation naming the file. Missing or
+  corrupt `leases` degrades to the only-copy confirmation, never a load
+  failure. `SharedGgufStore.deleteModel()` + `GgufModelManager.deleteModel()`
+  are the entry points; no delete button in the Models screen yet (follow-up).
+- **D6 onboarding copy:** Models screen NONE/LOST copy now names
+  `Documents/.Sovereign_GGUFs` explicitly; new MISSING copy added.
+- **Pre-existing gap (NOT fixed here):** `GgufModelManager` is never
+  constructed and the Models screen is never hosted in `MainActivity`; the
+  onboarding GGUF pick stores `ggufFolderUri` in storage prefs but nothing
+  bridges it into the store's grant file. Hosting + bridging is a separate,
+  laptop-verified change.
+- **D14 missing-model scan:** `SharedGgufStoreLogic.missingModels` diffs the
+  catalog against the folder inventory (scan + `models.json`): absent, or
+  present with a wrong size/hash (unrecognized header, index-recorded size
+  mismatch, pinned-hash mismatch) counts as missing. The Models screen shows
+  each missing model with expected RAM, size, fits-this-device, and a download
+  button; the suggester's recommendation is highlighted when it is missing.
+  Catalog `approxBytes` is display-only (Qwen's is approximate). Downloads use
+  the existing D6 flow, never auto-download.
+- **D6 free-space gate (spec value 2×):** `SharedGgufDownloader` blocks a
+  download before creating the temp file when free space is below 2× the model
+  size (transient holds temp + copy), with a message naming the space needed
+  and the space available. `GgufModelManager` passes its free-`/data` lambda
+  to the downloader. `HardwareTierAdvisor.hasHeadroom` already encoded the 2×
+  rule for the load path; this is the download-path enforcement.

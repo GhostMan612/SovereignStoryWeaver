@@ -23,6 +23,18 @@ const val SHARED_GGUF_PARENT_PATH = "/storage/emulated/0/Documents"
 /** Canonical absolute path of the shared folder. */
 const val SHARED_GGUF_STORE_PATH = "/storage/emulated/0/Documents/.Sovereign_GGUFs"
 
+/**
+ * Canonical document ID of the shared folder in the external-storage
+ * provider (SPEC D2/D9/D10): the folder as picked from Documents.
+ * Used for the `EXTRA_INITIAL_URI` convergence hint (D9), for
+ * rename-resilient resolution (D10), and for grant recovery (D11).
+ * NOTE: external-storage document IDs are path-based — renaming the folder
+ * in the Files app changes this ID, so storing it does not by itself
+ * survive a rename (see `SharedGgufStore.storeFolder()`); it survives a
+ * lost stored URI string and identifies the folder among persisted grants.
+ */
+const val SHARED_GGUF_CANONICAL_DOCUMENT_ID = "primary:Documents/.Sovereign_GGUFs"
+
 enum class SharedModelSource { INDEX, HEADER, BOTH }
 
 /**
@@ -49,7 +61,23 @@ data class SharedModelsIndex(
     val version: Int = 1,
     val updatedAt: String = "",
     val updatedBy: String = "",
-    val models: List<SharedModelEntry> = emptyList()
+    val models: List<SharedModelEntry> = emptyList(),
+    /** Deletion-guard leases (SPEC D13, decided). Additive: old clients ignore it. */
+    val leases: List<SharedModelLease> = emptyList()
+)
+
+/**
+ * One deletion-guard lease (SPEC D13): an app that opened [file] records
+ * itself here so another app does not delete a model in use. One lease per
+ * (package, file); refreshed on every open. [lastOpen] is an ISO-8601 UTC
+ * timestamp of the last open. A lease is stale after 30 days with no open
+ * (spec value — do not change the number in a PR) and does not block
+ * deletion; a missing or corrupt `leases` array means no guard at all.
+ */
+data class SharedModelLease(
+    val packageName: String, // `package` on the wire (spec §4)
+    val file: String, // bare filename, never a path
+    val lastOpen: String // ISO-8601 UTC, e.g. "2026-12-07T12:00:00Z"
 )
 
 data class SharedModelEntry(
@@ -125,4 +153,28 @@ data class LegacyMigrationCandidate(
     val bytes: Long,
     val sha256: String,
     val alreadyInSharedFolder: Boolean
+)
+
+/** Why a catalog model counts as missing from the shared folder (SPEC D14). */
+enum class MissingReason {
+    /** No file with the catalog filename is in the folder. */
+    ABSENT,
+    /** A file with the name is present but wrong: unrecognized header, wrong
+     * size (vs the size recorded for it in `models.json`), or wrong hash (vs
+     * the catalog's pinned SHA-256). Counts as missing: re-download/verify. */
+    WRONG_SIZE_OR_HASH
+}
+
+/**
+ * One catalog model missing from the shared folder (SPEC D14), with the fit
+ * info the Models screen shows: [expectedRamBytes] from the spec §6 rule of
+ * thumb, [fits] whether it fits this device, [recommended] whether it is the
+ * suggester's current recommendation.
+ */
+data class MissingCatalogModel(
+    val entry: SharedCatalogEntry,
+    val reason: MissingReason,
+    val expectedRamBytes: Long,
+    val fits: Boolean,
+    val recommended: Boolean
 )

@@ -193,7 +193,14 @@ class SharedGgufLoader internal constructor(
     private val readIndex: () -> SharedModelsIndex,
     private val markVerified: (SharedModelInfo, String) -> Unit,
     private val catalog: List<SharedCatalogEntry>,
-    private val runtime: LlamaRuntimeBridge
+    private val runtime: LlamaRuntimeBridge,
+    /**
+     * Called after a model loads successfully (SPEC D13): the production
+     * wiring refreshes this app's deletion-guard lease on the file. Best
+     * effort — a lease failure must never fail a load, so the shell wraps
+     * it in `runCatching`. Never called on scan, download, or a refused load.
+     */
+    private val onModelOpened: (SharedModelInfo) -> Unit = {}
 ) {
     /** A shared model loaded via the fd path. [fdPath] is `/proc/self/fd/<n>`. */
     data class LoadedSharedModel(val info: SharedModelInfo, val sha256: String, val fdPath: String)
@@ -261,6 +268,9 @@ class SharedGgufLoader internal constructor(
         }
         open = fd
         loadedModelInfo = info
+        // The model is open: refresh this app's deletion-guard lease (SPEC
+        // D13). Best effort — a lease write failure must never fail a load.
+        runCatching { onModelOpened(info) }
         return LoadedSharedModel(info, allowed.sha256, fd.fdPath)
     }
 
@@ -307,7 +317,8 @@ class SharedGgufLoader internal constructor(
                     markVerifiedInIndex(appContext, store, info, sha256)
                 },
                 catalog = SharedModelCatalog.entries,
-                runtime = runtime
+                runtime = runtime,
+                onModelOpened = { info -> store.refreshLeaseFor(info.file) }
             )
         }
 
@@ -334,9 +345,10 @@ class SharedGgufLoader internal constructor(
 
         /**
          * Records a verified hash in `models.json` (spec §8/D7) via
-         * [SharedGgufStore.writeIndex]: temp file + rename, best effort. A
-         * failure is swallowed — the index is advisory and must never block
-         * a verified load.
+         * [SharedGgufStore.publishIndexUpdate]: the write merges on read, so
+         * entries another app wrote between the read and the write survive
+         * (SPEC D12 single-writer convention). A failure is swallowed — the
+         * index is advisory and must never block a verified load.
          */
         private fun markVerifiedInIndex(
             context: Context,
@@ -348,7 +360,7 @@ class SharedGgufLoader internal constructor(
             val updated = SharedGgufLoaderLogic.withVerifiedEntry(
                 store.readIndex(), info, sha256, now, context.packageName
             )
-            runCatching { store.writeIndex(updated) }
+            runCatching { store.publishIndexUpdate(updated) }
         }
     }
 }

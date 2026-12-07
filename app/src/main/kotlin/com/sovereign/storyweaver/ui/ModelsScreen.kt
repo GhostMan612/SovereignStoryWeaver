@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sovereign.storyweaver.ai.DownloadState
 import com.sovereign.storyweaver.ai.GrantState
+import com.sovereign.storyweaver.ai.MissingReason
 import com.sovereign.storyweaver.ai.ModelsUiState
 import com.sovereign.storyweaver.ai.SharedCatalogEntry
 import com.sovereign.storyweaver.ai.SharedModelCatalog
@@ -104,8 +105,10 @@ fun ModelsScreen(
                         GrantState.NONE -> {
                             Text(
                                 "Your Sovereign apps share one model folder so you download " +
-                                    "each model once. The folder is a hidden folder named " +
-                                    ".Sovereign_GGUFs inside Documents.",
+                                    "each model once. The folder is the hidden folder " +
+                                    ".Sovereign_GGUFs inside Documents — " +
+                                    "Documents/.Sovereign_GGUFs. Pick that exact folder so " +
+                                    "all your Sovereign apps use the same models.",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
@@ -122,8 +125,24 @@ fun ModelsScreen(
                         GrantState.LOST -> {
                             Text(
                                 "Permission to the model folder was lost (revoked, or app " +
-                                    "data was cleared). Pick the folder again — nothing was " +
-                                    "downloaded privately.",
+                                    "data was cleared). The app already checked for a saved " +
+                                    "permission and found none. Pick the folder again — " +
+                                    "nothing was downloaded privately.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Button(
+                                onClick = onPickFolderClick,
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) { Text("Choose model folder again") }
+                        }
+                        GrantState.MISSING -> {
+                            Text(
+                                "The model folder could not be found. It may have been " +
+                                    "renamed, moved, or deleted in the Files app. Your " +
+                                    "models are still on the device if the folder was only " +
+                                    "renamed — rename it back to .Sovereign_GGUFs inside " +
+                                    "Documents, then pick it again. The app never creates " +
+                                    "a second folder on its own.",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Button(
@@ -250,6 +269,68 @@ fun ModelsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // --- Missing models (SPEC D14) ---
+                    if (state.missingModels.isNotEmpty()) {
+                        item { Text("Missing models", style = MaterialTheme.typography.titleMedium) }
+                        items(state.missingModels, key = { it.entry.file }) { missing ->
+                            val entry = missing.entry
+                            val downloadable = entry.sourceUrl.isNotBlank() && entry.expectedSha256 != null
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        entry.name + if (missing.recommended) " — Recommended" else "",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (downloadable && missing.fits) {
+                                        Button(
+                                            onClick = { onDownloadClick(entry) },
+                                            enabled = state.download == null && !state.busy
+                                        ) { Text("Download") }
+                                    }
+                                }
+                                Text(
+                                    "${formatBytes(entry.approxBytes)} · estimated " +
+                                        "${formatBytes(missing.expectedRamBytes)} RAM · " +
+                                        if (missing.fits) "fits this device" else "does not fit this device",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    if (missing.reason == MissingReason.ABSENT) {
+                                        "Not in the shared folder."
+                                    } else {
+                                        "In the folder but wrong size or hash — re-download to replace it."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (!downloadable) {
+                                    Text(
+                                        "No verified download is pinned for ${entry.name} yet — " +
+                                            "a publisher build must be chosen first. The model " +
+                                            "can still be placed in the folder by hand.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else if (!missing.fits) {
+                                    Text(
+                                        "Download is disabled: this model does not fit this device.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
                         }
                     }
 

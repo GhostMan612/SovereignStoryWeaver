@@ -13,7 +13,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
-enum class GrantState { NONE, OK, LOST }
+enum class GrantState {
+    NONE,
+    OK,
+    LOST,
+    /** A grant is held but the folder itself no longer resolves (renamed/moved/deleted — SPEC D10). */
+    MISSING
+}
 
 /** In-progress download state for the Models screen. */
 sealed interface DownloadState {
@@ -33,7 +39,11 @@ data class ModelsUiState(
     val busy: Boolean = false,
     val download: DownloadState? = null,
     val error: String? = null,
-    val info: String? = null
+    val info: String? = null,
+    /** Set when a delete needs the only-copy confirmation (SPEC D13): the file to confirm. */
+    val deleteConfirmation: String? = null,
+    /** Catalog models missing from the shared folder, with fit info (SPEC D14). */
+    val missingModels: List<MissingCatalogModel> = emptyList()
 )
 
 /**
@@ -58,7 +68,7 @@ class GgufModelManager(
     private val store = SharedGgufStore(appContext)
     private val runtime: LlamaRuntimeBridge = NativeLlamaRuntime()
     private val loader = SharedGgufLoader.create(appContext, store, runtime)
-    private val downloader = SharedGgufDownloader(appContext, store)
+    private val downloader = SharedGgufDownloader(appContext, store, freeBytes = freeDataBytes)
     private val speaker = AndroidTtsSpeaker(appContext)
 
     /** The narration engine behind `NarrationEngine` (providerId `local-gguf`). */
@@ -85,21 +95,48 @@ class GgufModelManager(
             abis = Build.SUPPORTED_ABIS.toList()
         )
 
-    /** Re-scans the shared folder and recomputes the suggestion. No-op work when no grant. */
-    suspend fun refresh() {
+    /**
+     * Re-scans the shared folder and recomputes the suggestion. No-op work when no grant.
+     *
+     * Startup order (SPEC D11/D10/D12): first attempt grant recovery (a
+     * persisted grant with no stored URI — e.g. after app data was cleared),
+     * then distinguish a lost grant (re-prompt) from a missing folder
+     * (renamed/moved/deleted — re-prompt with the MISSING copy, never a
+     * second folder). With [rebuildIndex] the scan first rebuilds
+     * `models.json` from the folder (SPEC D12 rescan-rebuild).
+     */
+    suspend fun refresh(rebuildIndex: Boolean = false) {
         _uiState.update { it.copy(busy = true, error = null) }
         try {
             val state = withContext(Dispatchers.IO) {
+                store.recoverGrant()
                 val grantState = when {
                     store.grantLost() -> GrantState.LOST
+                    store.hasGrant() && store.folderMissing() -> GrantState.MISSING
                     store.hasGrant() -> GrantState.OK
                     else -> GrantState.NONE
                 }
+                if (rebuildIndex && grantState == GrantState.OK) store.rebuildIndex()
                 val models = if (grantState == GrantState.OK) store.scan() else emptyList()
                 val suggestion = if (grantState == GrantState.OK) {
                     SharedModelSuggester.suggest(hardware(), models)
                 } else {
                     null
+                }
+                val missingModels = if (grantState == GrantState.OK) {
+                    val hardware = hardware()
+                    SharedGgufStoreLogic.missingModels(SharedModelCatalog.entries, models, store.readIndex())
+                        .map { (entry, reason) ->
+                            MissingCatalogModel(
+                                entry = entry,
+                                reason = reason,
+                                expectedRamBytes = SharedModelSuggester.estimatedRamBytes(entry.paramsB),
+                                fits = SharedModelSuggester.fitsModel(hardware, entry.paramsB),
+                                recommended = suggestion?.catalog?.file == entry.file
+                            )
+                        }
+                } else {
+                    emptyList()
                 }
                 ModelsUiState(
                     grantState = grantState,
@@ -110,7 +147,8 @@ class GgufModelManager(
                     suggestion = suggestion,
                     loadedFile = loader.loadedInfo?.file,
                     runtimeAvailable = runtime.available,
-                    busy = false
+                    busy = false,
+                    missingModels = missingModels
                 )
             }
             _uiState.value = state
@@ -119,6 +157,11 @@ class GgufModelManager(
         } catch (failure: Exception) {
             _uiState.update { it.copy(busy = false, error = "Scan failed: ${failure.message}") }
         }
+    }
+
+    /** Rescan that rebuilds `models.json` from the folder first (SPEC D12). */
+    suspend fun rescanAndRebuildIndex() {
+        refresh(rebuildIndex = true)
     }
 
     /**
@@ -170,6 +213,63 @@ class GgufModelManager(
     suspend fun unloadModel() {
         withContext(Dispatchers.IO) { runCatching { loader.unload() } }
         _uiState.update { it.copy(loadedFile = null, info = "Model unloaded.") }
+    }
+
+    /**
+     * Deletes a model file under the deletion guard (SPEC D13). A live lease
+     * blocks the delete and the error names the file and the leasing app's
+     * package; the only copy of a catalog entry sets
+     * [ModelsUiState.deleteConfirmation] so the UI can ask the user to
+     * confirm by name (call again with [confirmOnlyCopy] = true). The loaded
+     * model is unloaded first when it is the file being deleted.
+     */
+    suspend fun deleteModel(file: String, confirmOnlyCopy: Boolean = false) {
+        _uiState.update { it.copy(error = null, info = null, deleteConfirmation = null) }
+        try {
+            // The outcome message survives the refresh below: refresh()
+            // rebuilds the UI state from scratch, so the message is captured
+            // here and re-applied after the rescan.
+            var pendingError: String? = null
+            var pendingInfo: String? = null
+            var pendingConfirmation: String? = null
+            withContext(Dispatchers.IO) {
+                if (loader.loadedInfo?.file == file) runCatching { loader.unload() }
+                when (val outcome = store.deleteModel(file, confirmOnlyCopy)) {
+                    is DeleteOutcome.Deleted -> {
+                        pendingInfo = "${outcome.file} deleted."
+                    }
+                    is DeleteOutcome.BlockedByLease -> {
+                        pendingError = "Cannot delete ${outcome.file}: it is in use by " +
+                            outcome.packages.joinToString(", ") + "."
+                    }
+                    is DeleteOutcome.NeedsOnlyCopyConfirmation -> {
+                        pendingConfirmation = outcome.file
+                    }
+                    is DeleteOutcome.NotAFile -> {
+                        pendingError = "${outcome.file} is not a model in the shared folder."
+                    }
+                    is DeleteOutcome.NoFolder -> {
+                        pendingError = "The shared model folder is not set up."
+                    }
+                    is DeleteOutcome.DeleteFailed -> {
+                        pendingError = "Could not delete ${outcome.file}."
+                    }
+                }
+            }
+            refresh()
+            _uiState.update {
+                it.copy(
+                    loadedFile = if (pendingInfo != null) null else it.loadedFile,
+                    error = pendingError,
+                    info = pendingInfo,
+                    deleteConfirmation = pendingConfirmation
+                )
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            _uiState.update { it.copy(error = "Delete failed: ${failure.message}") }
+        }
     }
 
     /**
