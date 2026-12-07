@@ -99,6 +99,33 @@ SovereignStoryWeaver/
   page-11 tap persists across relaunch); clean logcat. Evidence:
   `docs/evidence/WO-003/`. JVM gate: **28/28** (20 prior + 8 WO-003).
 
+## WO-004 Status (2026-12-06): 3-Bus Mixer, MediaSessionService & Voice-RMS Sync — DONE
+- **Mixer:** pure `ThreeBusMixerCore` (voice/ambience/SFX @24 kHz, sidechain ducking
+  1.0→0.32 with 40 ms attack / 450 ms release, equal-power crossfades, soft-clip
+  limiter at −1.0 dBFS) behind `ThreeBusAudioMixer` (`AudioTrack` USAGE_MEDIA).
+  Procedural ambience/SFX generators keyed to the manifest; Night Mode clamps
+  `startle_clamped_in_night_mode` cues.
+- **Narration:** `FakeSineNarrationEngine` (deterministic, JVM-proven) +
+  `AndroidLocalTtsNarrationEngine` (`synthesizeToFile`→24 kHz PCM→Bus 1, temp WAV
+  deleted after decode, FakeSine fallback when no TTS voice exists), driven by
+  `PrefetchNarrationQueue` (bounded Channel(2), generation-guarded seek/pause flush).
+- **Director:** `RuleBasedMoodDirector` keyword rules + 8 s SFX cooldown, cues
+  cached in `director_cues_cache`; room preset/ambience/SFX forwarded live.
+- **Service:** `StoryPlaybackService` (media3-session `MediaSessionService` +
+  `SimpleBasePlayer` bridge): lock-screen/notification controls (play/pause,
+  prev/next sentence, rewind-15s), AudioFocus (loss→pause+35 ms fade,
+  transient-duck→−12 dB bed, becoming-noisy→pause), 1.5 s resume-rewind after
+  >10 s pauses, progress flushed per sentence, screen-off playback continues.
+- **Gate live catches (all fixed + re-verified):** `SimpleBasePlayer` main-thread
+  rule (posted invalidations); FGS ANR window (explicit `startForeground` on
+  LOAD/PLAY — default provider lagged behind first TTS render); FragmentManager
+  "No view found for id" on Moto G (container-existence gate before `add()`);
+  search-row overflow collapsing the `LazyColumn` (Play/Pause on its own row).
+- **Device:** B160V — narration + ducking chain, tap-seek (56→48), HOME/resume,
+  lock-screen media card, cursor persisted; **Moto G 2025 now attached: Godot room
+  mounts with the shipped build and narrates — WO-002's pending render leg closed.**
+  Evidence: `docs/evidence/WO-004/`. JVM gate: **38/38**.
+
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH
   is JDK 25 (unsupported) — build with e.g.

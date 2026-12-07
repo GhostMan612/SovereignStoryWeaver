@@ -1,9 +1,12 @@
 package com.sovereign.storyweaver
 
+import android.Manifest
 import android.app.ActivityManager
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
@@ -18,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +32,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.sovereign.storyweaver.audio.MixerGains
+import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.SafBookImporter
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
@@ -81,6 +87,8 @@ class MainActivity : FragmentActivity() {
     @Volatile private var currentProgress: ReadingProgress? = null
     @Volatile private var currentPresetKey: String = "cozy_hearth"
     @Volatile private var godotShouldRender: Boolean = false
+
+    @Volatile private var orbOverrideUntilElapsedMs: Long = 0L
     @Volatile private var lastThermalDecision = ThermalPolicy.Decision(
         fpsCap = ThermalPolicy.DEFAULT_FPS_CAP,
         disableParticles = false
@@ -123,6 +131,10 @@ class MainActivity : FragmentActivity() {
                     var presetKey by remember { mutableStateOf("cozy_hearth") }
                     var showSettings by remember { mutableStateOf(false) }
                     var companionLabel by remember { mutableStateOf(CompanionVisualState.IDLE.name) }
+                    var mixerGains by remember { mutableStateOf(MixerGains()) }
+                    var voiceOnly by remember { mutableStateOf(false) }
+                    var nightMode by remember { mutableStateOf(false) }
+                    val playbackUi by PlaybackCoordinator.state.collectAsState()
                     val godotContainerId = remember { View.generateViewId() }
 
                     SideEffect {
@@ -140,6 +152,74 @@ class MainActivity : FragmentActivity() {
                     fun pushPresetAndThermal() {
                         applyPreset(RoomPresets.byKey(currentPresetKey) ?: RoomPresets.catalog.first())
                         godotBridge?.setThermalMode(lastThermalDecision)
+                    }
+
+                    fun saveAudioPrefsNow() {
+                        lifecycleScope.launch {
+                            databases.userStateRepository.saveAudioPrefs(
+                                UserStateRepository.AudioPrefs(
+                                    voiceGain = mixerGains.voice,
+                                    ambienceGain = mixerGains.ambience,
+                                    sfxGain = mixerGains.sfx,
+                                    voiceOnly = voiceOnly,
+                                    nightMode = nightMode
+                                )
+                            )
+                        }
+                    }
+
+                    val notifPermLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { granted -> if (!granted) Log.i(TAG, "POST_NOTIFICATIONS denied; media notification may be hidden") }
+
+                    fun ensureNotificationPermission() {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+
+                    fun onPlayPauseClicked() {
+                        ensureNotificationPermission()
+                        val book = currentBookId ?: return
+                        if (PlaybackCoordinator.state.value.bookId != book) {
+                            PlaybackCoordinator.loadAndPlay(this@MainActivity, book, cursorOrder)
+                        } else {
+                            PlaybackCoordinator.playPause(this@MainActivity)
+                        }
+                    }
+
+                    // WO-004 §1.5: service → bridge forwarding (RMS already
+                    // 20 Hz-throttled inside GodotVirtualRoomBridge).
+                    LaunchedEffect(Unit) {
+                        launch {
+                            PlaybackCoordinator.voiceRms.collect { rms ->
+                                if (roomMode == RoomMode.GODOT) {
+                                    godotBridge?.updateVoiceAmplitude(rms)
+                                } else {
+                                    fallbackBridge.updateVoiceAmplitude(rms)
+                                }
+                            }
+                        }
+                        launch {
+                            PlaybackCoordinator.roomPreset.collect { preset ->
+                                if (preset != null) applyPreset(preset)
+                            }
+                        }
+                        launch {
+                            PlaybackCoordinator.companionState.collect { state ->
+                                if (SystemClock.elapsedRealtime() >= orbOverrideUntilElapsedMs) {
+                                    companionLabel = state.name
+                                    if (roomMode == RoomMode.GODOT) {
+                                        godotBridge?.setCompanionState(state)
+                                    } else {
+                                        fallbackBridge.setCompanionState(state)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     suspend fun refreshLibrary(): List<LibraryBook> {
@@ -229,8 +309,9 @@ class MainActivity : FragmentActivity() {
                                 val seedBytes = assets.open("seed/seed_book.json").use { it.readBytes() }
                                 val seedId = databases.bookContentRepository.importSeedIfNeeded(seedBytes)
                                 val prefs = databases.userStateRepository.loadRoomPrefs()
+                                val audioPrefs = databases.userStateRepository.loadAudioPrefs()
                                 val manifestErrors = validateRoomManifest()
-                                Loaded(seedId, prefs, manifestErrors)
+                                Loaded(seedId, prefs, manifestErrors, audioPrefs)
                             }
                             if (loaded.manifestErrors.isNotEmpty()) {
                                 Log.w(TAG, "Room manifest validation: ${loaded.manifestErrors}")
@@ -252,6 +333,16 @@ class MainActivity : FragmentActivity() {
                             fallbackBridge.applyRoomPreset(
                                 RoomPresets.byKey(loaded.prefs.presetKey) ?: RoomPresets.catalog.first()
                             )
+                            mixerGains = MixerGains(
+                                voice = loaded.audioPrefs.voiceGain,
+                                ambience = loaded.audioPrefs.ambienceGain,
+                                sfx = loaded.audioPrefs.sfxGain
+                            )
+                            voiceOnly = loaded.audioPrefs.voiceOnly
+                            nightMode = loaded.audioPrefs.nightMode
+                            PlaybackCoordinator.setGains(mixerGains)
+                            PlaybackCoordinator.setVoiceOnly(voiceOnly)
+                            PlaybackCoordinator.setNightMode(nightMode)
                             loading = false
                             // WO-001 behavior: auto-open the seed book on first launch.
                             libraryBooks.firstOrNull { it.bookId == loaded.seedBookId }
@@ -268,7 +359,7 @@ class MainActivity : FragmentActivity() {
                         if (roomMode == RoomMode.GODOT && !godotMounted) {
                             godotMounted = true
                             var mounted = false
-                            repeat(10) {
+                            repeat(25) {
                                 if (ensureGodotFragment(godotContainerId, onReady = ::pushPresetAndThermal)) {
                                     mounted = true
                                     return@repeat
@@ -369,7 +460,23 @@ class MainActivity : FragmentActivity() {
                                     lifecycleScope.launch {
                                         databases.userStateRepository.save(progress)
                                     }
+                                    // WO-004: tapping a paragraph mid-playback seeks
+                                    // (prefetch flushed in the service; clean, <250 ms).
+                                    val playing = PlaybackCoordinator.state.value
+                                    if (playing.isPlaying && playing.bookId == sentence.bookId) {
+                                        PlaybackCoordinator.seekToOrder(
+                                            this@MainActivity,
+                                            sentence.globalOrder
+                                        )
+                                    }
                                 },
+                                isPlaying = playbackUi.isPlaying && playbackUi.bookId == currentBookId,
+                                playingOrder = if (playbackUi.bookId == currentBookId) {
+                                    playbackUi.currentOrder
+                                } else {
+                                    -1
+                                },
+                                onPlayPause = { onPlayPauseClicked() },
                                 drawFallbackGradient = minimalMode || !godotMounted,
                                 roomStatusSuffix = if (roomMode == RoomMode.GODOT && !minimalMode && godotMounted) {
                                     "Godot 4 room"
@@ -412,7 +519,37 @@ class MainActivity : FragmentActivity() {
                                 }
                                 applyPreset(preset)
                             },
-                            onDismiss = { showSettings = false }
+                            onDismiss = { showSettings = false },
+                            voiceGain = mixerGains.voice,
+                            ambienceGain = mixerGains.ambience,
+                            sfxGain = mixerGains.sfx,
+                            voiceOnly = voiceOnly,
+                            nightMode = nightMode,
+                            onVoiceGainChange = { value ->
+                                mixerGains = mixerGains.copy(voice = value)
+                                PlaybackCoordinator.setGains(mixerGains)
+                                saveAudioPrefsNow()
+                            },
+                            onAmbienceGainChange = { value ->
+                                mixerGains = mixerGains.copy(ambience = value)
+                                PlaybackCoordinator.setGains(mixerGains)
+                                saveAudioPrefsNow()
+                            },
+                            onSfxGainChange = { value ->
+                                mixerGains = mixerGains.copy(sfx = value)
+                                PlaybackCoordinator.setGains(mixerGains)
+                                saveAudioPrefsNow()
+                            },
+                            onVoiceOnlyChange = { enabled ->
+                                voiceOnly = enabled
+                                PlaybackCoordinator.setVoiceOnly(enabled)
+                                saveAudioPrefsNow()
+                            },
+                            onNightModeChange = { enabled ->
+                                nightMode = enabled
+                                PlaybackCoordinator.setNightMode(enabled)
+                                saveAudioPrefsNow()
+                            }
                         )
                     }
                 }
@@ -443,6 +580,21 @@ class MainActivity : FragmentActivity() {
     private fun ensureGodotFragment(containerId: Int, onReady: () -> Unit): Boolean {
         val existing = godotFragment
         if (existing != null && existing.isAdded) return true
+        // FM-restored instance (same tag) — reuse instead of double-adding.
+        (supportFragmentManager.findFragmentByTag(GODOT_FRAGMENT_TAG) as? StoryWeaverGodotFragment)
+            ?.let { restored ->
+                godotFragment = restored
+                if (godotBridge == null) {
+                    godotBridge = GodotVirtualRoomBridge { restored.plugin }
+                    godotBridge?.onVoiceTurnRequested = { handleVoiceTurn() }
+                }
+                return true
+            }
+        // Container view must exist in the hierarchy before add(): adding to a
+        // not-yet-composed AndroidView id records the fragment but its view
+        // creation then crashes FM on the next dispatchPause
+        // ("No view found for id", verified on Moto G 2025). Caller retries.
+        findViewById<View>(containerId) ?: return false
         if (StoryWeaverGodotFragment.engineInitAttempted) {
             // Engine already initialized once in this process (e.g. after an
             // Activity recreation): a second native init aborts. Stay on the
@@ -485,17 +637,19 @@ class MainActivity : FragmentActivity() {
         }.onFailure { Log.w(TAG, "setMaxLifecycle($state) failed", it) }
     }
 
-    /** Orb tap (in-room or accessibility mirror): pulse LISTENING, then settle to IDLE. */
+    /** Orb tap (in-room or accessibility mirror): pulse LISTENING, then settle back to service state. */
     private fun handleVoiceTurn() {
         Log.i(TAG, "Companion voice turn requested")
+        orbOverrideUntilElapsedMs = SystemClock.elapsedRealtime() + 1600
         fallbackBridge.setCompanionState(CompanionVisualState.LISTENING)
         godotBridge?.setCompanionState(CompanionVisualState.LISTENING)
         onCompanionStateUi?.invoke(CompanionVisualState.LISTENING.name)
         lifecycleScope.launch {
             delay(1600)
-            fallbackBridge.setCompanionState(CompanionVisualState.IDLE)
-            godotBridge?.setCompanionState(CompanionVisualState.IDLE)
-            onCompanionStateUi?.invoke(CompanionVisualState.IDLE.name)
+            val settled = PlaybackCoordinator.companionState.value
+            fallbackBridge.setCompanionState(settled)
+            godotBridge?.setCompanionState(settled)
+            onCompanionStateUi?.invoke(settled.name)
         }
     }
 
@@ -550,7 +704,8 @@ class MainActivity : FragmentActivity() {
     private data class Loaded(
         val seedBookId: String,
         val prefs: UserStateRepository.RoomPrefs,
-        val manifestErrors: List<String>
+        val manifestErrors: List<String>,
+        val audioPrefs: UserStateRepository.AudioPrefs
     )
 
     private data class LoadedText(

@@ -69,7 +69,10 @@ fun ReaderScreen(
     companionLabel: String = "IDLE",
     onOpenSettings: () -> Unit = {},
     onVoiceTurn: () -> Unit = {},
-    onOpenLibrary: () -> Unit = {}
+    onOpenLibrary: () -> Unit = {},
+    isPlaying: Boolean = false,
+    playingOrder: Int = -1,
+    onPlayPause: () -> Unit = {}
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -89,6 +92,11 @@ fun ReaderScreen(
     val cursorBlockKey = remember(blocks, cursorOrder) {
         blocks.firstOrNull { block -> block.sentences.any { it.globalOrder == cursorOrder } }
             ?.let { it.chapterIdx to it.paragraphIdx }
+    }
+    val playingBlockKey = remember(blocks, playingOrder) {
+        if (playingOrder < 0) null else blocks.firstOrNull { block ->
+            block.sentences.any { it.globalOrder == playingOrder }
+        }?.let { it.chapterIdx to it.paragraphIdx }
     }
 
     val listState = rememberLazyListState()
@@ -155,12 +163,14 @@ fun ReaderScreen(
                                 modifier = Modifier.padding(top = 12.dp)
                             )
                         }
-                        val isCursorBlock = (block.chapterIdx to block.paragraphIdx) == cursorBlockKey
+                        val blockKey = block.chapterIdx to block.paragraphIdx
+                        val isCursorBlock = blockKey == cursorBlockKey
+                        val isPlayingBlock = blockKey == playingBlockKey
                         Surface(
-                            color = if (isCursorBlock) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                            } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                            color = when {
+                                isPlayingBlock -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f)
+                                isCursorBlock -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
                             },
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
@@ -184,7 +194,9 @@ fun ReaderScreen(
                     cursorOrder = cursorOrder,
                     onVoiceTurn = onVoiceTurn,
                     onOpenSettings = onOpenSettings,
-                    onOpenLibrary = onOpenLibrary
+                    onOpenLibrary = onOpenLibrary,
+                    isPlaying = isPlaying,
+                    onPlayPause = onPlayPause
                 )
             }
         }
@@ -198,7 +210,9 @@ private fun SpoilerSafeSearchBar(
     cursorOrder: Int,
     onVoiceTurn: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onOpenLibrary: () -> Unit = {}
+    onOpenLibrary: () -> Unit = {},
+    isPlaying: Boolean = false,
+    onPlayPause: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RagChunkHit>>(emptyList()) }
@@ -212,11 +226,21 @@ private fun SpoilerSafeSearchBar(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // WO-004 Play/Pause gets its own row: the search Row below is already
+            // width-saturated (Ask + orb + Room + Library); squeezing the weighted
+            // TextField made its label wrap to enormous height and starved the
+            // LazyColumn to zero height (verified on device).
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Button(onClick = onPlayPause) { Text(if (isPlaying) "Pause" else "Play") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Ask about text read so far (spoiler-safe)") },
+                    label = { Text("Ask (spoiler-safe)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

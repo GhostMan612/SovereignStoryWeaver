@@ -176,6 +176,28 @@ class BookContentDatabase(
             )
         }
 
+    /** WO-004 director cue cache (director_cues_cache), keyed by sentence window. */
+    fun directorCueJson(bookId: String, startOrder: Int, endOrder: Int): String? {
+        val rows = sql.query(
+            "SELECT cue_json AS j FROM director_cues_cache WHERE book_id = ? AND start_order = ? AND end_order = ?",
+            listOf(bookId, startOrder, endOrder)
+        )
+        return rows.firstOrNull()?.stringOrNull("j")
+    }
+
+    fun putDirectorCueJson(bookId: String, startOrder: Int, endOrder: Int, cueJson: String) {
+        sql.execute(
+            """
+            INSERT INTO director_cues_cache (book_id, start_order, end_order, cue_json, created_at_epoch_ms)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(book_id, start_order, end_order) DO UPDATE SET
+                cue_json = excluded.cue_json,
+                created_at_epoch_ms = excluded.created_at_epoch_ms
+            """.trimIndent(),
+            listOf(bookId, startOrder, endOrder, cueJson, System.currentTimeMillis())
+        )
+    }
+
     fun sentences(bookId: String): List<CanonicalSentence> =
         sql.query(
             """

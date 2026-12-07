@@ -86,8 +86,49 @@ class UserStateRepository(private val userStateDb: UserStateDatabase) {
         _roomPrefs.value = prefs
     }
 
+    /** WO-004 mixer preferences persisted in audio_preferences. */
+    data class AudioPrefs(
+        val voiceGain: Float = 1.0f,
+        val ambienceGain: Float = 0.8f,
+        val sfxGain: Float = 1.0f,
+        val voiceOnly: Boolean = false,
+        val nightMode: Boolean = false
+    )
+
+    private val _audioPrefs = MutableStateFlow(AudioPrefs())
+    val audioPrefs: StateFlow<AudioPrefs> = _audioPrefs.asStateFlow()
+
+    suspend fun loadAudioPrefs(): AudioPrefs =
+        withContext(Dispatchers.IO) {
+            val loaded = AudioPrefs(
+                voiceGain = userStateDb.preference(KEY_GAIN_VOICE)?.toFloatOrNull() ?: 1.0f,
+                ambienceGain = userStateDb.preference(KEY_GAIN_AMBIENCE)?.toFloatOrNull() ?: 0.8f,
+                sfxGain = userStateDb.preference(KEY_GAIN_SFX)?.toFloatOrNull() ?: 1.0f,
+                voiceOnly = userStateDb.preference(KEY_VOICE_ONLY) == "true",
+                nightMode = userStateDb.preference(KEY_NIGHT_MODE) == "true"
+            )
+            _audioPrefs.value = loaded
+            loaded
+        }
+
+    suspend fun saveAudioPrefs(prefs: AudioPrefs) {
+        withContext(Dispatchers.IO) {
+            userStateDb.setPreference(KEY_GAIN_VOICE, prefs.voiceGain.toString())
+            userStateDb.setPreference(KEY_GAIN_AMBIENCE, prefs.ambienceGain.toString())
+            userStateDb.setPreference(KEY_GAIN_SFX, prefs.sfxGain.toString())
+            userStateDb.setPreference(KEY_VOICE_ONLY, prefs.voiceOnly.toString())
+            userStateDb.setPreference(KEY_NIGHT_MODE, prefs.nightMode.toString())
+        }
+        _audioPrefs.value = prefs
+    }
+
     companion object {
         const val KEY_ROOM_PRESET = "room_preset"
         const val KEY_MINIMAL_MODE = "minimal_mode"
+        const val KEY_GAIN_VOICE = "gain_voice"
+        const val KEY_GAIN_AMBIENCE = "gain_ambience"
+        const val KEY_GAIN_SFX = "gain_sfx"
+        const val KEY_VOICE_ONLY = "voice_only"
+        const val KEY_NIGHT_MODE = "night_mode"
     }
 }

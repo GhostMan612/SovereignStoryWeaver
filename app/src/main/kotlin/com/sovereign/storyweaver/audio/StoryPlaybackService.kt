@@ -1,0 +1,640 @@
+package com.sovereign.storyweaver.audio
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.media3.session.MediaStyleNotificationHelper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.sovereign.storyweaver.data.StoryWeaverDatabases
+import com.sovereign.storyweaver.domain.CanonicalSentence
+import com.sovereign.storyweaver.domain.CompanionVisualState
+import com.sovereign.storyweaver.domain.DirectedSentence
+import com.sovereign.storyweaver.domain.ReadingProgress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * WO-004 foreground playback service: owns the 3-bus mixer, narration engine
+ * (offline Android TTS with FakeSine fallback), prefetch queue and rule-based
+ * director. Audio keeps playing with the screen off / app backgrounded;
+ * progress flushes to user_state.db on every sentence advance. The
+ * [MediaSession] player is a thin [SimpleBasePlayer] state bridge — all real
+ * audio flows through [ThreeBusAudioMixer]; notification/lock-screen buttons
+ * route into the same control paths as the reader UI.
+ */
+class StoryPlaybackService : MediaSessionService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private lateinit var databases: StoryWeaverDatabases
+    private lateinit var mixer: ThreeBusAudioMixer
+    private lateinit var ttsEngine: AndroidLocalTtsNarrationEngine
+    private lateinit var prefetchQueue: PrefetchNarrationQueue
+    private lateinit var director: RuleBasedMoodDirector
+    private lateinit var audioManager: AudioManager
+
+    private lateinit var player: MixerPlayer
+    private lateinit var session: MediaSession
+
+    private var playbackJob: Job? = null
+
+    // Book / playback state (IO scope confined)
+    private var bookId: String? = null
+    private var bookTitle: String = ""
+    private var bookAuthor: String = ""
+    private var sentences: List<CanonicalSentence> = emptyList()
+    private var cues: List<DirectedSentence> = emptyList()
+    private val durationsMs = mutableListOf<Long>()
+
+    @Volatile
+    private var currentIndex = 0
+
+    @Volatile
+    private var sentenceStartedAtElapsedMs = 0L
+
+    @Volatile
+    private var pausedAtElapsedMs = 0L
+
+    @Volatile
+    private var pausedByTransientLoss = false
+
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                mixer.setFocusDuckFactor(1f)
+                if (pausedByTransientLoss) {
+                    pausedByTransientLoss = false
+                    resumePlayback()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                pausedByTransientLoss = false
+                pausePlayback(fadeMs = 35)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                pausedByTransientLoss = true
+                pausePlayback(fadeMs = 35)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                mixer.setFocusDuckFactor(DUCK_FOCUS_FACTOR)
+            }
+        }
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            // Headphones unplugged: immediate pause, never auto-resume.
+            pausedByTransientLoss = false
+            pausePlayback(fadeMs = 35)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        databases = StoryWeaverDatabases(applicationContext)
+        audioManager = getSystemService(AudioManager::class.java)
+
+        val ttsTempDir = File(cacheDir, "tts")
+        // WO-004 edge case: clean stale temp WAVs from any previous run.
+        runCatching { ttsTempDir.listFiles()?.forEach { it.delete() } }
+        ttsTempDir.mkdirs()
+
+        mixer = ThreeBusAudioMixer()
+        ttsEngine = AndroidLocalTtsNarrationEngine(applicationContext, ttsTempDir)
+        prefetchQueue = PrefetchNarrationQueue(ttsEngine, scope)
+        director = RuleBasedMoodDirector(databases.bookContentDatabase)
+
+        player = MixerPlayer(Looper.getMainLooper())
+        session = MediaSession.Builder(this, player)
+            .setCallback(object : MediaSession.Callback {})
+            .build()
+
+        scope.launch { collectCoordinatorSettings() }
+        scope.launch {
+            mixer.voiceRms.collect { rms -> PlaybackCoordinator.publishVoiceRms(rms) }
+        }
+
+        val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(noisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(noisyReceiver, noisyFilter)
+        }
+        Log.i(TAG, "StoryPlaybackService created")
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_LOAD_BOOK -> {
+                ensureForegroundStarted()
+                val id = intent.getStringExtra(EXTRA_BOOK_ID)
+                val order = intent.getIntExtra(EXTRA_START_ORDER, 0)
+                if (id != null) {
+                    scope.launch { loadBook(id, order, autoplay = true) }
+                }
+            }
+            ACTION_PLAY_PAUSE -> {
+                if (PlaybackCoordinator.state.value.isPlaying) pausePlayback(35) else resumePlayback()
+            }
+            ACTION_PAUSE -> pausePlayback(35)
+            ACTION_NEXT -> seekToIndex(currentIndex + 1, autoplay = PlaybackCoordinator.state.value.isPlaying)
+            ACTION_PREV -> seekToIndex(currentIndex - 1, autoplay = PlaybackCoordinator.state.value.isPlaying)
+            ACTION_REWIND_15 -> rewind15Seconds()
+            ACTION_SEEK_ORDER -> {
+                val order = intent.getIntExtra(EXTRA_START_ORDER, 0)
+                val idx = sentences.indexOfFirst { it.globalOrder >= order }
+                if (idx >= 0) seekToIndex(idx, autoplay = PlaybackCoordinator.state.value.isPlaying)
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!PlaybackCoordinator.state.value.isPlaying) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        cancelPlaybackAndFlush()
+        runCatching { unregisterReceiver(noisyReceiver) }
+        abandonAudioFocus()
+        runCatching { mixer.release() }
+        runCatching { ttsEngine.close() }
+        runCatching { session.release() }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------
+    // Book loading + playback loop
+    // ------------------------------------------------------------------
+
+    private suspend fun loadBook(id: String, startOrder: Int, autoplay: Boolean) {
+        val loaded = withContext(Dispatchers.IO) {
+            val sents = databases.bookContentRepository.sentences(id)
+            val title = databases.bookContentRepository.title(id)
+            val author = databases.bookContentRepository.libraryBooks()
+                .firstOrNull { it.bookId == id }?.author.orEmpty()
+            Triple(sents, title, author)
+        }
+        if (loaded.first.isEmpty()) {
+            Log.w(TAG, "No sentences for book $id (comic or empty?)")
+            return
+        }
+        bookId = id
+        bookTitle = loaded.second
+        bookAuthor = loaded.third
+        sentences = loaded.first
+        cues = sentences.map { sentence ->
+            DirectedSentence(
+                sentenceId = sentence.sentenceId,
+                speakerKey = sentence.speakerKey,
+                voiceProfileId = "narrator_warm_baritone",
+                text = sentence.text,
+                style = sentence.styleHint,
+                paceMultiplier = 1.0f
+            )
+        }
+        synchronized(durationsMs) {
+            durationsMs.clear()
+            cues.forEach { cue -> durationsMs += estimateDurationMs(cue) }
+        }
+        val startIndex = sentences.indexOfFirst { it.globalOrder >= startOrder }
+            .takeIf { it >= 0 } ?: 0
+        if (autoplay) {
+            startPlaybackFrom(startIndex)
+        } else {
+            currentIndex = startIndex
+            publishState()
+            player.refreshState()
+        }
+    }
+
+    /**
+     * Foremost: the default MediaNotification provider only foregrounds once
+     * the player reports playing, which lagged past the FGS ANR window on
+     * device (ForegroundServiceDidNotStartInTimeException, verified). Start
+     * foreground immediately with a session-styled notification under the
+     * provider's own notification id; the provider replaces it in place.
+     */
+    private fun ensureForegroundStarted() {
+        val notification = NotificationCompat.Builder(this, PLAYBACK_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(bookTitle.ifEmpty { "SovereignStoryWeaver" })
+            .setContentText(bookAuthor.ifEmpty { null })
+            .setStyle(MediaStyleNotificationHelper.MediaStyle(session))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            PLAYBACK_CHANNEL_ID,
+            "Playback",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun startPlaybackFrom(index: Int) {
+        ensureForegroundStarted()
+        if (!requestAudioFocus()) {
+            Log.w(TAG, "Audio focus denied; not starting playback")
+            return
+        }
+        mixer.ensureStarted()
+        mixer.resumePlayback()
+        playbackJob?.cancel()
+        playbackJob = scope.launch {
+            prefetchQueue.start(cues, index)
+            while (currentIndex in cues.indices) {
+                val item = prefetchQueue.next()
+                currentIndex = item.index
+                synchronized(durationsMs) { durationsMs[item.index] = item.durationMs }
+                onSentenceStarted(item)
+                item.pcm.let { pcm -> mixer.pushVoicePcm16(pcm) }
+                delay(item.durationMs.coerceAtLeast(1))
+            }
+            // End of book.
+            PlaybackCoordinator.publishState(
+                PlaybackCoordinator.state.value.copy(isPlaying = false)
+            )
+            PlaybackCoordinator.publishCompanion(CompanionVisualState.IDLE)
+            player.refreshState()
+        }
+    }
+
+    private suspend fun onSentenceStarted(item: PrefetchedSentence) {
+        val sentence = sentences[item.index]
+        sentenceStartedAtElapsedMs = SystemClock.elapsedRealtime()
+        PlaybackCoordinator.publishState(
+            PlaybackCoordinator.UiState(
+                isPlaying = true,
+                bookId = bookId,
+                currentOrder = sentence.globalOrder,
+                currentSentenceId = sentence.sentenceId
+            )
+        )
+        PlaybackCoordinator.publishCompanion(CompanionVisualState.NARRATING)
+        // Flush progress on every sentence advance (screen-off safe).
+        val progress = ReadingProgress(bookId.orEmpty(), sentence.globalOrder, sentence.sentenceId)
+        scope.launch {
+            runCatching { databases.userStateRepository.save(progress) }
+                .onFailure { Log.e(TAG, "Progress save failed", it) }
+        }
+        // Director look-ahead window (3–5 sentences) → room + ambience + sfx.
+        val windowEnd = minOf(item.index + DIRECTOR_WINDOW, sentences.size)
+        val cue = director.directWindow(bookId.orEmpty(), sentences.subList(item.index, windowEnd))
+        PlaybackCoordinator.publishRoomPreset(cue.roomPreset)
+        mixer.setAmbienceBed(cue.ambienceTag)
+        cue.sfxCues.filter { it.sentenceId == sentence.sentenceId }
+            .forEach { mixer.triggerSpotSfx(it.tag, it.gainDb) }
+        player.refreshState()
+    }
+
+    // ------------------------------------------------------------------
+    // Controls
+    // ------------------------------------------------------------------
+
+    private fun pausePlayback(fadeMs: Int) {
+        scope.launch {
+            playbackJob?.cancel()
+            playbackJob = null
+            runCatching { prefetchQueue.pauseFlush() }
+            mixer.pauseAll(fadeMs)
+            pausedAtElapsedMs = SystemClock.elapsedRealtime()
+            PlaybackCoordinator.publishState(
+                PlaybackCoordinator.state.value.copy(isPlaying = false)
+            )
+            PlaybackCoordinator.publishCompanion(CompanionVisualState.IDLE)
+            player.refreshState()
+        }
+    }
+
+    private fun resumePlayback() {
+        if (cues.isEmpty()) return
+        if (!requestAudioFocus()) return
+        val pausedForMs = SystemClock.elapsedRealtime() - pausedAtElapsedMs
+        val targetPosMs = ResumeRewind.resumePositionMs(
+            positionMs = estimatedPositionMs(),
+            pausedForMs = pausedForMs
+        )
+        val targetIndex = indexForPosition(targetPosMs)
+        startPlaybackFrom(targetIndex)
+    }
+
+    private fun seekToIndex(index: Int, autoplay: Boolean) {
+        if (cues.isEmpty()) return
+        val target = index.coerceIn(0, cues.lastIndex)
+        scope.launch {
+            playbackJob?.cancel()
+            playbackJob = null
+            runCatching { prefetchQueue.seek(cues, target) }
+            mixer.clearVoiceQueue()
+            currentIndex = target
+            sentenceStartedAtElapsedMs = SystemClock.elapsedRealtime()
+            val sentence = sentences[target]
+            PlaybackCoordinator.publishState(
+                PlaybackCoordinator.UiState(
+                    isPlaying = autoplay,
+                    bookId = bookId,
+                    currentOrder = sentence.globalOrder,
+                    currentSentenceId = sentence.sentenceId
+                )
+            )
+            val progress = ReadingProgress(bookId.orEmpty(), sentence.globalOrder, sentence.sentenceId)
+            runCatching { databases.userStateRepository.save(progress) }
+            if (autoplay) {
+                startPlaybackFrom(target)
+            } else {
+                player.refreshState()
+            }
+        }
+    }
+
+    private fun rewind15Seconds() {
+        val targetPosMs = maxOf(0L, estimatedPositionMs() - REWIND_15_MS)
+        seekToIndex(
+            index = indexForPosition(targetPosMs),
+            autoplay = PlaybackCoordinator.state.value.isPlaying
+        )
+    }
+
+    private fun indexForPosition(positionMs: Long): Int = synchronized(durationsMs) {
+        if (durationsMs.isEmpty()) return 0
+        var acc = 0L
+        for (i in durationsMs.indices) {
+            acc += durationsMs[i]
+            if (positionMs < acc) return i
+        }
+        durationsMs.lastIndex
+    }
+
+    private fun estimatedPositionMs(): Long = synchronized(durationsMs) {
+        val before = durationsMs.take(currentIndex.coerceIn(0, durationsMs.size)).sum()
+        val offset = (SystemClock.elapsedRealtime() - sentenceStartedAtElapsedMs)
+            .coerceIn(0L, durationsMs.getOrElse(currentIndex) { 0L })
+        before + if (PlaybackCoordinator.state.value.isPlaying) offset else 0L
+    }
+
+    private fun totalDurationMs(): Long = synchronized(durationsMs) { durationsMs.sum() }
+
+    private suspend fun collectCoordinatorSettings() {
+        scope.launch {
+            PlaybackCoordinator.gains.collectLatest { applyMixerSettings() }
+        }
+        scope.launch {
+            PlaybackCoordinator.voiceOnly.collectLatest { applyMixerSettings() }
+        }
+        scope.launch {
+            PlaybackCoordinator.nightMode.collectLatest { applyMixerSettings() }
+        }
+    }
+
+    private fun applyMixerSettings() {
+        val gains = PlaybackCoordinator.gains.value
+        val voiceOnly = PlaybackCoordinator.voiceOnly.value
+        mixer.setBusGains(
+            voice = gains.voice,
+            ambience = if (voiceOnly) 0f else gains.ambience,
+            sfx = if (voiceOnly) 0f else gains.sfx
+        )
+        mixer.setNightMode(PlaybackCoordinator.nightMode.value)
+    }
+
+    private fun publishState() {
+        val sentence = sentences.getOrNull(currentIndex)
+        PlaybackCoordinator.publishState(
+            PlaybackCoordinator.UiState(
+                isPlaying = PlaybackCoordinator.state.value.isPlaying,
+                bookId = bookId,
+                currentOrder = sentence?.globalOrder ?: -1,
+                currentSentenceId = sentence?.sentenceId
+            )
+        )
+    }
+
+    private fun cancelPlaybackAndFlush() {
+        playbackJob?.cancel()
+        playbackJob = null
+        val progress = bookId?.let { id ->
+            sentences.getOrNull(currentIndex)?.let { s ->
+                ReadingProgress(id, s.globalOrder, s.sentenceId)
+            }
+        }
+        if (progress != null) {
+            runCatching {
+                // Synchronous best-effort flush during teardown.
+                databases.userStateDatabase.saveProgress(progress)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Audio focus
+    // ------------------------------------------------------------------
+
+    private fun requestAudioFocus(): Boolean {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .setWillPauseWhenDucked(false)
+            .build()
+        focusRequest = request
+        val result = audioManager.requestAudioFocus(request)
+        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+        focusRequest = null
+    }
+
+    private fun estimateDurationMs(cue: DirectedSentence): Long {
+        val words = cue.text.split(Regex("\\s+")).count { it.isNotEmpty() }
+        return ((maxOf(1, words) * WORD_MS) / cue.paceMultiplier.coerceAtLeast(0.5f)).toLong()
+            .coerceAtLeast(MIN_SENTENCE_MS)
+    }
+
+    /**
+     * Minimal [SimpleBasePlayer] state bridge for the media notification:
+     * one playlist item (the book), sentence-estimated position, and the
+     * Play/Pause + prev/next sentence + rewind commands routed back into
+     * the same control paths as the reader UI.
+     */
+    private inner class MixerPlayer(looper: Looper) : SimpleBasePlayer(looper) {
+
+        private val mainHandler = android.os.Handler(looper)
+
+        /** Safe from any thread: SimpleBasePlayer requires its application (main) thread. */
+        fun refreshState() {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                invalidateState()
+            } else {
+                mainHandler.post { runCatching { invalidateState() } }
+            }
+        }
+
+        override fun getState(): State {
+            val state = PlaybackCoordinator.state.value
+            val item = MediaItem.Builder()
+                .setMediaId(bookId.orEmpty())
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(bookTitle.ifEmpty { null })
+                        .setArtist(bookAuthor.ifEmpty { null })
+                        .build()
+                )
+                .build()
+            val itemDataBuilder = MediaItemData.Builder(item)
+                .setIsSeekable(true)
+            val totalMs = totalDurationMs()
+            if (totalMs > 0) itemDataBuilder.setDurationUs(totalMs * 1000)
+            val positionMs = estimatedPositionMs()
+            return State.Builder()
+                .setAvailableCommands(
+                    Player.Commands.Builder()
+                        .addAll(
+                            Player.COMMAND_PLAY_PAUSE,
+                            Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_NEXT,
+                            Player.COMMAND_SEEK_BACK,
+                            Player.COMMAND_STOP
+                        )
+                        .build()
+                )
+                .setPlayWhenReady(state.isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlaybackState(
+                    when {
+                        state.isPlaying -> Player.STATE_READY
+                        bookId != null -> Player.STATE_READY
+                        else -> Player.STATE_IDLE
+                    }
+                )
+                .setPlaylist(listOf(itemDataBuilder.build()))
+                .setCurrentMediaItemIndex(0)
+                .setContentPositionMs(positionMs)
+                .setContentBufferedPositionMs { positionMs }
+                .setSeekBackIncrementMs(REWIND_15_MS)
+                .setSeekForwardIncrementMs(REWIND_15_MS)
+                .setMaxSeekToPreviousPositionMs(0)
+                .setAudioAttributes(
+                    androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                        .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .build()
+        }
+
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            if (playWhenReady) resumePlayback() else pausePlayback(fadeMs = 35)
+            return Futures.immediateFuture(null)
+        }
+
+        override fun handleSeek(windowIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+            when (seekCommand) {
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> seekToIndex(
+                    currentIndex - 1,
+                    autoplay = PlaybackCoordinator.state.value.isPlaying
+                )
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> seekToIndex(
+                    currentIndex + 1,
+                    autoplay = PlaybackCoordinator.state.value.isPlaying
+                )
+                else -> seekToIndex(
+                    indexForPosition(positionMs),
+                    autoplay = PlaybackCoordinator.state.value.isPlaying
+                )
+            }
+            return Futures.immediateFuture(null)
+        }
+
+        override fun handleStop(): ListenableFuture<*> {
+            pausePlayback(fadeMs = 35)
+            seekToIndex(0, autoplay = false)
+            return Futures.immediateFuture(null)
+        }
+
+        override fun handleRelease(): ListenableFuture<*> {
+            pausePlayback(fadeMs = 0)
+            return Futures.immediateFuture(null)
+        }
+    }
+
+    companion object {
+        private const val TAG = "StoryWeaver"
+
+        const val ACTION_LOAD_BOOK = "com.sovereign.storyweaver.audio.LOAD_BOOK"
+        const val ACTION_PLAY_PAUSE = "com.sovereign.storyweaver.audio.PLAY_PAUSE"
+        const val ACTION_PAUSE = "com.sovereign.storyweaver.audio.PAUSE"
+        const val ACTION_NEXT = "com.sovereign.storyweaver.audio.NEXT"
+        const val ACTION_PREV = "com.sovereign.storyweaver.audio.PREV"
+        const val ACTION_REWIND_15 = "com.sovereign.storyweaver.audio.REWIND_15"
+        const val ACTION_SEEK_ORDER = "com.sovereign.storyweaver.audio.SEEK_ORDER"
+
+        const val EXTRA_BOOK_ID = "book_id"
+        const val EXTRA_START_ORDER = "start_order"
+
+        private const val DIRECTOR_WINDOW = 5
+        private const val WORD_MS = 380L
+        private const val MIN_SENTENCE_MS = 600L
+        private const val REWIND_15_MS = 15_000L
+        private const val DUCK_FOCUS_FACTOR = 0.251f // -12 dB
+        private const val PLAYBACK_CHANNEL_ID = "storyweaver_playback"
+        private const val NOTIFICATION_ID = 1001 // DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID
+    }
+}

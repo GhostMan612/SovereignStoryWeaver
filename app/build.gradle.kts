@@ -79,6 +79,10 @@ dependencies {
     // GodotFragment extends androidx.fragment.app.Fragment; godot AAR expects
     // the host app to supply Fragment (provided-scope upstream).
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+    // WO-004: MediaSessionService foreground playback (lock-screen/notification
+    // controls). Custom AudioTrack pipeline feeds the session player state;
+    // no ExoPlayer renderer is used in this phase.
+    implementation("androidx.media3:media3-session:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

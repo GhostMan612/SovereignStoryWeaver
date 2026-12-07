@@ -2,6 +2,8 @@ package com.sovereign.storyweaver.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,7 +50,17 @@ fun RoomSettingsSheet(
     selectedPresetKey: String,
     onMinimalModeChange: (Boolean) -> Unit,
     onPresetSelected: (RoomPreset) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    voiceGain: Float = 1.0f,
+    ambienceGain: Float = 0.8f,
+    sfxGain: Float = 1.0f,
+    voiceOnly: Boolean = false,
+    nightMode: Boolean = false,
+    onVoiceGainChange: (Float) -> Unit = {},
+    onAmbienceGainChange: (Float) -> Unit = {},
+    onSfxGainChange: (Float) -> Unit = {},
+    onVoiceOnlyChange: (Boolean) -> Unit = {},
+    onNightModeChange: (Boolean) -> Unit = {}
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -55,6 +68,7 @@ fun RoomSettingsSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -115,7 +129,62 @@ fun RoomSettingsSheet(
                     }
                 }
             }
+            HorizontalDivider()
+
+            Text("Audio mixer", style = MaterialTheme.typography.titleSmall)
+            GainSlider("Voice", voiceGain, onVoiceGainChange)
+            GainSlider("Ambience", ambienceGain, onAmbienceGainChange)
+            GainSlider("SFX", sfxGain, onSfxGainChange)
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Voice only", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Mute ambience bed and spot SFX.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = voiceOnly, onCheckedChange = onVoiceOnlyChange)
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Night Mode", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Clamp startle-class SFX (e.g. distant thunder).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = nightMode, onCheckedChange = onNightModeChange)
+            }
+
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun GainSlider(label: String, value: Float, onValueChange: (Float) -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+        }
+        Slider(
+            value = value.coerceIn(0f, 1f),
+            onValueChange = onValueChange,
+            valueRange = 0f..1f
+        )
     }
 }
