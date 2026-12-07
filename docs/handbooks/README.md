@@ -574,3 +574,40 @@ PRs are verified against that workflow only.
 
 ---
 
+## Git & GitHub Actions CI-CD
+
+- **File:** `docs/handbooks/git_github_actions_ci_cd_complete_masterbook_v1_1.pdf` — 1,608,836 bytes, SHA-256 `af18dd0827f44492…`, 20 pages (measured with `pdfinfo`)
+- **Source:** Google Drive folder `coding cheat sheets` — 10-pack complete v1.1 only. The 4-pack combined handbook (722,976 bytes, also on Drive) is NOT placed.
+
+### Pack map
+
+- Pack 1 — Git Mastery, Branching, Rescue & Reflog (revert, force-with-lease, `gh run`)
+- Pack 2 — Actions Workflows, Matrix & Caching (concurrency, paths, fail-fast, retention)
+- Pack 3 — Security, OIDC, Releases & Reusable Workflows (env quoting, OIDC id-token, v* tags)
+- Pack 4 — Worktrees, Bisect & Clean Rebase (worktree, bisect run, rebase --onto)
+- Pack 5 — Supply-Chain & 40-Char SHA (SHA pins, persist-credentials:false, zizmor)
+- Pack 6 — Release Engineering & Attestations (release.yml, SHA256SUMS, attest-build-provenance)
+- Pack 7 — Portability & Composite Actions (mawk/gawk trap, set -euo pipefail)
+- Pack 8 — Rulesets, CODEOWNERS & PR (rulesets, squash merge, draft PRs)
+- Pack 9 — .gitattributes, Hooks & Secret Scanning (eol=lf, gitleaks, git filter-repo)
+- Pack 10 — CI/CD Gallery & Master Index (4 blueprints, 20-row superset decoder)
+
+### Fit
+
+- Live CI is minimal — verified in `.github/workflows/ci.yml` (main `cc125a8`): one job, `gates`, on `ubuntu-latest`, using `actions/checkout@v4`, with exactly two steps — the "Zero-Key APK Secret Scan" grep and "Validate SQLite Schemas & JSON Manifests" (Python `json.load` + `sqlite3` executescript on both schema files and both manifests). No unit-test job, no APK build job.
+- Pack 2 covers the workflow shape to grow it (matrix, concurrency/cancel-in-progress, paths filters, retention); Pack 3 covers CI security (OIDC, reusable workflows, release triggers) for when the pipeline grows past one job.
+- Pack 5 is directly applicable today: the workflow pins `actions/checkout@v4` — a mutable major-version tag, not a 40-char SHA. Pack 9's gitleaks step is the upgrade path for the current grep-based secret scan.
+- Repo history so far is 4 direct commits on `main`, 0 PRs — Pack 8 (rulesets, squash merge, draft PRs) describes the workflow the handbook-placement PRs themselves will use, not one the repo has practiced yet.
+
+### Corrections
+
+- Do NOT repeat the README's CI claim. `README.md` (layout tree, verified live) says `ci.yml` covers "secret scan, schema, unit tests, APK" — the live workflow runs only the secret-scan grep and the schema/manifest validation. There is no unit-test job and no APK build in CI (the 28 JVM tests exist; CI just doesn't run them). This is audit flag 2.
+- No other corrections in this pass.
+
+### Decisions for Glenn
+
+- Add CI unit-test + APK jobs per Pack 2 (and the audit's flag 2), or keep CI at secret-scan + schema validation?
+- SHA-pin Actions (`actions/checkout@<40-char SHA>`, Pack 5) vs keep mutable `@v4` tags?
+
+---
+
