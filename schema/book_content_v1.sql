@@ -122,3 +122,24 @@ CREATE TABLE IF NOT EXISTS director_cues_cache (
     PRIMARY KEY (book_id, start_order, end_order),
     FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
 ) STRICT;
+
+-- Copy-C C1: detected speech bubbles per comic page (per-book sidecar).
+-- Panels reuse comic_panels. Bubbles are their own table so OCR text stays
+-- position-anchored (page_idx plus bubble_order) and is only ever surfaced
+-- through the reached-bubble gate in ComicLayoutStore.bubbleTextsUpTo.
+-- ocr_text is NULL until panel OCR runs. It is NEVER copied into chunks_fts.
+-- NOTE: SqlScriptSplitter strips only full-line comments, so this block
+-- uses no trailing inline comments and no quotes in comment text.
+CREATE TABLE IF NOT EXISTS comic_bubbles (
+    bubble_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id TEXT NOT NULL,
+    page_idx INTEGER NOT NULL,
+    bubble_order INTEGER NOT NULL,
+    rect_norm_json TEXT NOT NULL,
+    ocr_text TEXT,
+    source TEXT NOT NULL DEFAULT 'heuristic',
+    UNIQUE (book_id, page_idx, bubble_order),
+    FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_comic_bubbles_page ON comic_bubbles(book_id, page_idx, bubble_order);

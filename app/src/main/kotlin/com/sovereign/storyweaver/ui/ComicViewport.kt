@@ -47,11 +47,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.sovereign.storyweaver.data.BubbleAdvance
+import com.sovereign.storyweaver.data.BubbleRect
+import com.sovereign.storyweaver.data.BubbleZoomSession
 import com.sovereign.storyweaver.data.StripPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -90,6 +95,15 @@ private val stripDecodes = Semaphore(StripPlan.STRIP_DECODE_PERMITS)
  * the decode path stays width-targeted for the zero-OOM invariant, so
  * FIT_HEIGHT and ORIGINAL_SIZE are honoured at layout level (ContentScale
  * on each strip) rather than by re-decoding per mode.
+ *
+ * Copy-C C1 (Bubble Zoom, clean-room from Play Books): when [bubblesByPage]
+ * carries detected bubbles for a page, a long-press enters the ordered
+ * bubble-zoom sequence (bubble width ≈ 90% of the viewport, capped 4×,
+ * the whole page's strips scaled as a unit — never cropped); tapping
+ * advances one bubble, and advancing past the last bubble turns to the
+ * next page via [onBubbleSequenceEnd] (default: [onPageTap] on the next
+ * page). The zoom gesture attaches only to pages that have bubbles; pages
+ * without bubbles keep the WO-003/D1 tap behaviour exactly.
  */
 @Composable
 fun ComicViewport(
@@ -104,6 +118,10 @@ fun ComicViewport(
     isRightToLeft: Boolean = false,
     scaleType: ComicScaleType = ComicScaleType.FIT_SCREEN,
     dualPageSettings: DualPageSettings = DualPageSettings(),
+    bubblesByPage: Map<Int, List<BubbleRect>> = emptyMap(),
+    onBubbleSequenceEnd: (Int) -> Unit = { pageIdx ->
+        onPageTap((pageIdx + 1).coerceAtMost(pages.lastIndex))
+    },
 ) {
     val listState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
@@ -202,11 +220,15 @@ fun ComicViewport(
                 ) {
                     items(groups, key = { it.joinToString(",") }) { group ->
                         if (group.size == 1) {
+                            val pageBubbles = bubblesByPage[group[0]] ?: emptyList()
                             ComicPageStrips(
                                 file = pages[group[0]],
                                 highlighted = group[0] == cursorPage,
                                 contentScale = contentScale,
-                                modifier = if (zonesEnabled) Modifier
+                                bubbles = pageBubbles,
+                                onPageTap = { if (!zonesEnabled) onPageTap(group[0]) },
+                                onBubbleSequenceEnd = { onBubbleSequenceEnd(group[0]) },
+                                modifier = if (zonesEnabled || pageBubbles.isNotEmpty()) Modifier
                                 else Modifier.clickable { onPageTap(group[0]) }
                             )
                         } else {
@@ -215,14 +237,18 @@ fun ComicViewport(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 group.forEach { index ->
+                                    val pageBubbles = bubblesByPage[index] ?: emptyList()
                                     ComicPageStrips(
                                         file = pages[index],
                                         highlighted = index == cursorPage,
                                         contentScale = contentScale,
+                                        bubbles = pageBubbles,
+                                        onPageTap = { if (!zonesEnabled) onPageTap(index) },
+                                        onBubbleSequenceEnd = { onBubbleSequenceEnd(index) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .then(
-                                                if (zonesEnabled) Modifier
+                                                if (zonesEnabled || pageBubbles.isNotEmpty()) Modifier
                                                 else Modifier.clickable { onPageTap(index) }
                                             )
                                     )
@@ -252,7 +278,13 @@ private fun ComicPageStrips(
     highlighted: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.FillWidth,
+    bubbles: List<BubbleRect> = emptyList(),
+    onPageTap: () -> Unit = {},
+    onBubbleSequenceEnd: () -> Unit = {},
 ) {
+    // Copy-C C1: zoomIndex mirrors BubbleZoomSession.currentIndex so Compose
+    // recomposes when the session advances; the session owns the sequence.
+    var zoomIndex by remember(file) { mutableStateOf(-1) }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -267,6 +299,44 @@ private fun ComicPageStrips(
     ) {
         val density = LocalDensity.current
         val targetWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceAtLeast(1)
+        val targetHeightPx = with(density) { maxHeight.toPx() }.toInt().coerceAtLeast(1)
+        val zoomSession = remember(file, bubbles, targetWidthPx, targetHeightPx) {
+            BubbleZoomSession(bubbles, targetWidthPx, targetHeightPx)
+        }
+        val zoomedBubble = zoomSession.bubbles.getOrNull(zoomIndex)
+        val zoomScale = zoomedBubble?.let { zoomSession.scaleFor(it) } ?: 1f
+        val zoomTranslation = zoomedBubble?.let { zoomSession.translationFor(it, zoomScale) }
+        // The bubble gesture attaches only when the page has bubbles: without
+        // bubbles the page keeps the exact WO-003/D1 tap behaviour (per-page
+        // clickable when zones are off, tap-zone handler when on). With
+        // bubbles, the gesture owns taps (advance-or-page-tap) and long-press
+        // (enter zoom); the caller's onPageTap is a no-op when tap zones are
+        // on, so the zone handler still owns plain taps. Known seam: with tap
+        // zones ON, a tap while zoomed advances the bubble and may also fire
+        // the zone action — zones are off by default.
+        val gestureModifier = if (bubbles.isEmpty()) Modifier else Modifier.pointerInput(file, bubbles, zoomIndex) {
+            detectTapGestures(
+                onTap = {
+                    if (zoomIndex >= 0) {
+                        when (val next = zoomSession.advance()) {
+                            is BubbleAdvance.NextBubble -> zoomIndex = zoomSession.currentIndex
+                            BubbleAdvance.NextPage -> {
+                                zoomIndex = -1
+                                onBubbleSequenceEnd()
+                            }
+                        }
+                    } else {
+                        onPageTap()
+                    }
+                },
+                onLongPress = {
+                    if (bubbles.isNotEmpty() && zoomIndex < 0) {
+                        zoomSession.enter()
+                        zoomIndex = zoomSession.currentIndex
+                    }
+                }
+            )
+        }
         // Bounds pass only: plan the strips, then decode each on demand.
         val plan by produceState<StripPlan.Plan?>(initialValue = null, file, targetWidthPx) {
             value = withContext(Dispatchers.IO) { planFor(file, targetWidthPx) }
@@ -277,20 +347,49 @@ private fun ComicPageStrips(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.7f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(gestureModifier),
                 contentAlignment = Alignment.Center
             ) {
                 Text("Loading page…", style = MaterialTheme.typography.bodySmall)
             }
         } else {
-            Column(Modifier.fillMaxWidth()) {
-                currentPlan.strips.forEach { strip ->
-                    ComicStripImage(
-                        file = file,
-                        plan = currentPlan,
-                        strip = strip,
-                        contentScale = contentScale,
-                    )
+            Box(Modifier.fillMaxWidth().then(gestureModifier)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = zoomScale
+                            scaleY = zoomScale
+                            translationX = zoomTranslation?.first ?: 0f
+                            translationY = zoomTranslation?.second ?: 0f
+                            // Scale about the top-left origin, matching
+                            // BubbleZoomSession.translationFor math.
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                ) {
+                    currentPlan.strips.forEach { strip ->
+                        ComicStripImage(
+                            file = file,
+                            plan = currentPlan,
+                            strip = strip,
+                            contentScale = contentScale,
+                        )
+                    }
+                }
+                if (zoomedBubble != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp)
+                    ) {
+                        Text(
+                            "Bubble ${zoomIndex + 1} of ${bubbles.size} — tap for next",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }
