@@ -43,6 +43,13 @@ android {
             useLegacyPackaging = false
         }
     }
+    androidResources {
+        // WO-002: Godot engine mmaps the .pck from APK assets; a DEFLATED
+        // entry fails pack mounting ("Couldn't load res://project.binary"
+        // on device). Stored (uncompressed) is required — same setting the
+        // Godot editor writes into exported Android projects.
+        noCompress += "pck"
+    }
 }
 
 dependencies {
@@ -61,6 +68,17 @@ dependencies {
     // Pin bumped alpha11 -> 2.5.0 release: alpha11 statement API differs
     // (Closeable vs AutoCloseable); 2.5.0 signatures verified against AAR.
     implementation("androidx.sqlite:sqlite-bundled:2.5.0")
+    // WO-002: official Godot 4 Android library (arm64-v8a via abiFilters;
+    // Compatibility/GLES3 renderer is selected by godot_room/project.godot).
+    // Version pinned to 4.7.2.stable: measured LOAD alignment of the AAR's
+    // libgodot_android.so/libc++_shared.so is 0x1000 (4 KB) in 4.3.0/4.4.1
+    // but 0x4000 (16 KB) in 4.7.2 — the WO-002 hard invariant. Java plugin/
+    // fragment API used here is unchanged across those versions (verified
+    // via javap). The .pck is exported with the matching 4.7.2 editor.
+    implementation("org.godotengine:godot:4.7.2.stable")
+    // GodotFragment extends androidx.fragment.app.Fragment; godot AAR expects
+    // the host app to supply Fragment (provided-scope upstream).
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

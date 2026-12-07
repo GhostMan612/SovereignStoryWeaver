@@ -54,7 +54,7 @@ class AndroidSqlExecutor(private val connection: SQLiteConnection) : SqlExecutor
     }
 
     override fun <T> inTransaction(block: () -> T): T = synchronized(lock) {
-        val depth = txDepth.get()
+        val depth = txDepth.get() ?: 0
         if (depth == 0) execRaw("BEGIN IMMEDIATE")
         txDepth.set(depth + 1)
         try {

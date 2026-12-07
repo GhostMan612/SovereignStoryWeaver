@@ -1,10 +1,26 @@
+; Engine configuration file.
+; SovereignStoryWeaver virtual reading room (WO-002). Godot 4.7, Compatibility (GLES3).
+; NOTE: engine pinned to 4.7.2.stable library — 4.3.x/4.4.x AAR native libs are
+; 4 KB ELF aligned and fail the WO-002 16 KB hard invariant (measured).
+
 config_version=5
 
 [application]
+
 config/name="SovereignStoryWeaverRoom"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+run/main_scene="res://rooms/cozy_study_2d.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
 run/max_fps=30
 
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
 [rendering]
+
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.078, 0.055, 0.043, 1)

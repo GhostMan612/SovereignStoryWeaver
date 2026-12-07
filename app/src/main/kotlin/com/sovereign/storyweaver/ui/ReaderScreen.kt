@@ -14,10 +14,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.sovereign.storyweaver.data.SqliteFts5RagEngine
 import com.sovereign.storyweaver.domain.CanonicalSentence
@@ -59,7 +63,12 @@ fun ReaderScreen(
     ragEngine: SqliteFts5RagEngine,
     roomBridge: ComposeFallbackRoomBridge,
     onCursorChange: (CanonicalSentence) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: (@Composable () -> Unit)? = null,
+    roomStatusSuffix: String = "Compose fallback",
+    companionLabel: String = "IDLE",
+    onOpenSettings: () -> Unit = {},
+    onVoiceTurn: () -> Unit = {}
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -92,13 +101,19 @@ fun ReaderScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Virtual room backdrop slot (Compose fallback until WO-002 Godot).
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(backdropBrush)
-                .clickable { showChrome = !showChrome }
-        )
+        // Virtual room backdrop slot: Godot fragment when WO-002 room is mounted
+        // (touches must reach the in-room companion orb, so no toggle-clickable
+        // overlay in that mode), otherwise the Compose fallback gradient.
+        if (backdrop != null) {
+            backdrop()
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(backdropBrush)
+                    .clickable { showChrome = !showChrome }
+            )
+        }
 
         Column(Modifier.fillMaxSize()) {
             if (showChrome) {
@@ -113,7 +128,7 @@ fun ReaderScreen(
                         Text(
                             "Cursor: sentence $cursorOrder · " +
                                 "Chapter ${(sentences.firstOrNull { it.globalOrder == cursorOrder }?.chapterIdx ?: 0) + 1} · " +
-                                "Room: ${preset.presetKey} (Compose fallback)",
+                                "Room: ${preset.presetKey} ($roomStatusSuffix) · Companion: $companionLabel",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -125,6 +140,8 @@ fun ReaderScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    // Tap (without scroll) toggles chrome; paragraph taps still win.
+                    .clickable { showChrome = !showChrome }
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -164,7 +181,9 @@ fun ReaderScreen(
                 SpoilerSafeSearchBar(
                     bookId = bookId,
                     ragEngine = ragEngine,
-                    cursorOrder = cursorOrder
+                    cursorOrder = cursorOrder,
+                    onVoiceTurn = onVoiceTurn,
+                    onOpenSettings = onOpenSettings
                 )
             }
         }
@@ -175,7 +194,9 @@ fun ReaderScreen(
 private fun SpoilerSafeSearchBar(
     bookId: String,
     ragEngine: SqliteFts5RagEngine,
-    cursorOrder: Int
+    cursorOrder: Int,
+    onVoiceTurn: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RagChunkHit>>(emptyList()) }
@@ -203,6 +224,17 @@ private fun SpoilerSafeSearchBar(
                         searched = true
                     }
                 }) { Text("Ask") }
+                // WO-002 accessibility mirror: TalkBack-visible equivalent of
+                // tapping the in-room companion orb (requestVoiceTurn).
+                IconButton(
+                    onClick = onVoiceTurn,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Companion orb: request voice turn"
+                    }
+                ) {
+                    Text("◎", style = MaterialTheme.typography.titleLarge)
+                }
+                TextButton(onClick = onOpenSettings) { Text("Room") }
             }
             if (searched) {
                 if (results.isEmpty()) {

@@ -54,4 +54,33 @@ class UserStateRepository(private val userStateDb: UserStateDatabase) {
         withContext(Dispatchers.IO) { userStateDb.saveProgress(progress) }
         _progress.value = progress
     }
+
+    /** WO-002 §1.4: room preset + Minimal Mode preference persisted in user_state.db. */
+    data class RoomPrefs(val presetKey: String = "cozy_hearth", val minimalMode: Boolean = false)
+
+    private val _roomPrefs = MutableStateFlow(RoomPrefs())
+    val roomPrefs: StateFlow<RoomPrefs> = _roomPrefs.asStateFlow()
+
+    suspend fun loadRoomPrefs(): RoomPrefs =
+        withContext(Dispatchers.IO) {
+            val loaded = RoomPrefs(
+                presetKey = userStateDb.preference(KEY_ROOM_PRESET) ?: "cozy_hearth",
+                minimalMode = userStateDb.preference(KEY_MINIMAL_MODE) == "true"
+            )
+            _roomPrefs.value = loaded
+            loaded
+        }
+
+    suspend fun saveRoomPrefs(prefs: RoomPrefs) {
+        withContext(Dispatchers.IO) {
+            userStateDb.setPreference(KEY_ROOM_PRESET, prefs.presetKey)
+            userStateDb.setPreference(KEY_MINIMAL_MODE, prefs.minimalMode.toString())
+        }
+        _roomPrefs.value = prefs
+    }
+
+    companion object {
+        const val KEY_ROOM_PRESET = "room_preset"
+        const val KEY_MINIMAL_MODE = "minimal_mode"
+    }
 }

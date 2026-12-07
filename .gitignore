@@ -15,7 +15,8 @@ captures/
 
 # Godot 4
 godot_room/.godot/
-godot_room/export_presets.cfg
+# NOTE: export_presets.cfg IS committed (WO-002 deterministic --export-pack;
+# it contains no keystore paths or secrets).
 godot_room/build/
 
 # Python Proxy

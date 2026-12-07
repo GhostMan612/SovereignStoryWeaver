@@ -53,6 +53,32 @@ SovereignStoryWeaver/
     Android storage uses the AndroidX **bundled** SQLite driver (2.5.0) — do not
     "simplify" back to `android.database.sqlite`.
 
+## WO-002 Status (2026-12-06): Godot 4 Virtual Room Bridge — DONE (see device caveat)
+- **Bridge:** `StoryWeaverGodotPlugin` (`"StoryWeaverBridge"`: `on_mood_changed`,
+  `on_voice_amplitude`, `on_companion_state_changed`, `on_thermal_mode`; inbound
+  `@UsedByGodot requestVoiceTurn`) wrapped by `GodotVirtualRoomBridge` (50 ms RMS
+  throttle); `ComposeFallbackRoomBridge` retained. Room scene
+  `godot_room/rooms/cozy_study_2d.tscn` + controller consume the 3 manifest presets
+  (3 s tweens, orb states, thermal FPS/particle stepdown); exported pack is 12.7 KB
+  at `app/src/main/assets/sovereign_room.pck` (regenerate: Godot 4.7.2 headless
+  `--export-pack "Android"`, preset committed in `godot_room/export_presets.cfg`).
+- **Version pin:** Godot **4.7.2.stable** — measured: 4.3.0/4.4.1 AAR libs are 4 KB
+  ELF-aligned (fail the 16 KB invariant); 4.7.2 is 0x4000. All APK `.so` verified.
+  Pack must be STORED (`androidResources.noCompress += "pck"`) and passed via
+  `--main-pack res://sovereign_room.pck` (`StoryWeaverGodotFragment.getCommandLine`).
+- **Lifecycle:** fragment is mounted once per process and never removed/re-added
+  (second engine init aborts natively — verified); Minimal Mode/backgrounding use
+  lifecycle caps + container visibility; Activity declares Godot `configChanges`.
+- **Device gate:** full Godot path proven on B160V (cozy/storm/sci-fi presets,
+  Minimal toggle, HOME/resume, cursor persists) using a **diagnostic build** with
+  the RAM threshold temporarily lowered 3 GiB → 2 GiB, because B160V has ~2.75 GiB
+  and WO-002 §2 mandates Compose fallback below 3 GiB. Threshold **reverted to
+  3 GiB** in the shipped build (verified: shipped build binds fallback on B160V).
+  Evidence: `docs/evidence/WO-002/` (diagnostic screenshots labeled `_DIAGNOSTIC`).
+  Moto G 2025 (`ZT4222BMWN`) render leg still to run when attached.
+- **JVM gate:** 20/20 tests (13 WO-001 + 7 WO-002: preset JSON, RMS throttle,
+  thermal threshold, low-RAM selector, manifest/pack validation).
+
 ## Build notes
 - **JDK:** Gradle 8.9 + AGP 8.7.3 require JDK 17–21. On this machine `java` on PATH
   is JDK 25 (unsupported) — build with e.g.

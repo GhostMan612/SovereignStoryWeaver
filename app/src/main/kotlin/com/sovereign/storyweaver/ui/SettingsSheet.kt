@@ -1,0 +1,121 @@
+package com.sovereign.storyweaver.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.sovereign.storyweaver.domain.RoomPreset
+import com.sovereign.storyweaver.godot.RoomPresets
+
+private fun presetDisplayName(presetKey: String): String = when (presetKey) {
+    "cozy_hearth" -> "Cozy Hearth"
+    "storm_candle" -> "Storm Candle"
+    "sci_fi_deck" -> "Sci-Fi Deck"
+    else -> presetKey
+}
+
+/**
+ * WO-002 §1.4: Virtual Room / Minimal Mode toggle + 3 free static presets,
+ * kept out of the top bar in a compact bottom sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RoomSettingsSheet(
+    visible: Boolean,
+    minimalMode: Boolean,
+    selectedPresetKey: String,
+    onMinimalModeChange: (Boolean) -> Unit,
+    onPresetSelected: (RoomPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Virtual Room", style = MaterialTheme.typography.headlineSmall)
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Godot 4 virtual room", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (minimalMode) {
+                            "Minimal Mode on: static Compose backdrop, no Godot rendering."
+                        } else {
+                            "Reactive room renders behind the translucent reader."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = !minimalMode,
+                    onCheckedChange = { onMinimalModeChange(!it) }
+                )
+            }
+
+            HorizontalDivider()
+
+            Text("Room preset", style = MaterialTheme.typography.titleSmall)
+            RoomPresets.catalog.forEach { preset ->
+                val selected = preset.presetKey == selectedPresetKey
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onPresetSelected(preset) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RadioButton(selected = selected, onClick = { onPresetSelected(preset) })
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .background(
+                                color = runCatching {
+                                    Color(android.graphics.Color.parseColor(preset.lightHex))
+                                }.getOrDefault(Color(0xFFFFCF87)),
+                                shape = CircleShape
+                            )
+                    )
+                    Column {
+                        Text(presetDisplayName(preset.presetKey), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "${preset.weather} · light ${preset.lightHex}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}

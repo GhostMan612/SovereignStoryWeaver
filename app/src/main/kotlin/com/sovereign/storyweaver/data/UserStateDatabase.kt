@@ -35,6 +35,25 @@ class UserStateDatabase(
         )
     }
 
+    /** WO-002 §1.4: key/value prefs (room preset, Minimal Mode) in audio_preferences. */
+    fun preference(key: String): String? {
+        val rows = sql.query(
+            "SELECT pref_value AS v FROM audio_preferences WHERE pref_key = ?",
+            listOf(key)
+        )
+        return rows.firstOrNull()?.stringOrNull("v")
+    }
+
+    fun setPreference(key: String, value: String) {
+        sql.execute(
+            """
+            INSERT INTO audio_preferences (pref_key, pref_value) VALUES (?, ?)
+            ON CONFLICT(pref_key) DO UPDATE SET pref_value = excluded.pref_value
+            """.trimIndent(),
+            listOf(key, value)
+        )
+    }
+
     fun saveProgress(progress: ReadingProgress) {
         sql.execute(
             """
