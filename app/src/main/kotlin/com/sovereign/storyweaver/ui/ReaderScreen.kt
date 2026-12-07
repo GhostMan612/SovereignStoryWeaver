@@ -1,5 +1,6 @@
 package com.sovereign.storyweaver.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -71,6 +74,12 @@ private data class ParagraphBlock(
  * in StoryWeaver's plain-text path yet, so the CSS-obedience toggles are
  * stored in the model for that future pipeline and do not change rendering
  * today.
+ *
+ * Copy-D D6: brightness-as-dimming-overlay (Mihon ReaderContentOverlay,
+ * Apache-2.0). [brightness] in [-100, 0] dims the reader with a black rect
+ * (alpha |brightness|/100) without touching system brightness; [dimmingColorArgb]
+ * adds an optional color overlay. Drawn last, above content, with no
+ * pointer handling, so taps pass through to the reader below.
  */
 @Composable
 fun ReaderScreen(
@@ -102,6 +111,10 @@ fun ReaderScreen(
     // the caller through ReaderSettingsStore.
     readingMode: ReadingMode = ReadingMode.DEFAULT,
     onReadingModeChange: (ReadingMode) -> Unit = {},
+    // copy-D D6: brightness-as-dimming-overlay (Mihon ReaderContentOverlay).
+    brightness: Int = 0,
+    dimmingColorArgb: Long? = null,
+    dimmingBlendMode: BlendMode? = null,
 ) {
     var showChrome by remember { mutableStateOf(true) }
     val preset by roomBridge.activePreset.collectAsState()
@@ -257,6 +270,14 @@ fun ReaderScreen(
                 )
             }
         }
+
+        // Copy-D D6: dimming overlay, drawn above content (no pointer
+        // handling — taps pass through to the reader below).
+        ReaderDimmingOverlay(
+            brightness = brightness,
+            colorArgb = dimmingColorArgb,
+            colorBlendMode = dimmingBlendMode,
+        )
     }
 }
 
@@ -380,4 +401,46 @@ private fun modeLabel(mode: ReadingMode): String = when (mode) {
     ReadingMode.VERTICAL -> "Vertical"
     ReadingMode.WEBTOON -> "Webtoon"
     ReadingMode.CONTINUOUS_VERTICAL -> "Continuous"
+}
+
+/**
+ * Brightness-as-dimming-overlay, ported from Mihon's ReaderContentOverlay
+ * (Apache-2.0; see ui/ReaderDimming.kt for the attribution + the pure alpha
+ * math). Negative brightness draws a black rect at alpha |brightness|/100;
+ * an optional color rect composes with it via [colorBlendMode].
+ */
+@Composable
+fun ReaderDimmingOverlay(
+    brightness: Int,
+    colorArgb: Long?,
+    colorBlendMode: BlendMode?,
+    modifier: Modifier = Modifier,
+) {
+    if (brightness < 0) {
+        val brightnessAlpha = remember(brightness) {
+            dimmingAlpha(brightness)
+        }
+
+        Canvas(
+            modifier = modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = brightnessAlpha
+                },
+        ) {
+            drawRect(Color.Black)
+        }
+    }
+
+    if (colorArgb != null) {
+        Canvas(
+            modifier = modifier
+                .fillMaxSize(),
+        ) {
+            drawRect(
+                color = Color(colorArgb),
+                blendMode = colorBlendMode ?: BlendMode.SrcOver,
+            )
+        }
+    }
 }
