@@ -17,3 +17,16 @@ Mihon (https://github.com/mihonapp/mihon), Apache License, Version 2.0
   app/src/main/kotlin/com/sovereign/storyweaver/ui/ComicViewport.kt.
   Mihon's native ca.mpreg.imagedecoder frame path was NOT adopted;
   strips are cut with BitmapRegionDecoder instead.
+
+- D1 tap-zone map: app/src/main/kotlin/com/sovereign/storyweaver/ui/
+  TapZoneMap.kt — invertible tap-zone map adapted from Mihon's
+  ViewerNavigation.kt, navigation/LNavigation.kt, KindlishNavigation.kt,
+  EdgeNavigation.kt, RightAndLeftNavigation.kt, DisabledNavigation.kt,
+  ViewerSettings.kt (NavigationSettings factory) and
+  ReaderPreferences.kt (NavigationMode, TappingInvertMode enums).
+  Six navigation modes, LEFT/RIGHT RTL flip, NavigationRegion debug
+  colors. Wired into ui/ReaderScreen.kt and ui/ComicViewport.kt
+  (tap zones drive chrome toggle / page turns; DISABLED by default,
+  preserving prior taps). No Mihon source file carries a per-file
+  license header; the repository-level Apache-2.0 license governs
+  (verified 7 Dec 2026).

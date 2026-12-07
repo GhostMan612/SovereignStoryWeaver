@@ -16,6 +16,7 @@ package com.sovereign.storyweaver.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,14 @@ private val stripDecodes = Semaphore(StripPlan.STRIP_DECODE_PERMITS)
  * first pass + power-of-two inSampleSize + scale to the strip width) on
  * Dispatchers.IO. A full-res page bitmap is never held, and the LruCache
  * caps retained strips at ~24 MB.
+ *
+ * Copy-D D1: tap zones (Mihon ViewerNavigation, Apache-2.0). When
+ * [tapZoneSettings] is enabled (any mode other than DISABLED), taps on the
+ * page area resolve through [TapZoneMap] instead of the per-page tap:
+ * FORWARD/BACKWARD turn one page (clamped), MENU toggles the header chrome.
+ * DISABLED (the default) preserves the WO-003 behaviour: tapping a page
+ * persists it as the cursor. [isRightToLeft] mirrors LEFT/RIGHT for RTL
+ * manga. detectTapGestures only fires for taps, so scrolling is unaffected.
  */
 @Composable
 fun ComicViewport(
@@ -82,9 +92,13 @@ fun ComicViewport(
     fillBackground: Boolean,
     onPageTap: (Int) -> Unit,
     onOpenLibrary: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tapZoneSettings: TapZoneSettings = TapZoneSettings.DISABLED,
+    isRightToLeft: Boolean = false,
 ) {
     val listState = rememberLazyListState()
+    var showChrome by remember { mutableStateOf(true) }
+    val zonesEnabled = tapZoneSettings.mode != TapNavigationMode.DISABLED
     LaunchedEffect(pages) {
         if (pages.isNotEmpty()) {
             listState.scrollToItem(cursorPage.coerceIn(0, pages.lastIndex))
@@ -98,23 +112,25 @@ fun ComicViewport(
                 else Modifier
             )
     ) {
-        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (pages.isEmpty()) "No pages"
-                        else "Page ${cursorPage.coerceIn(0, pages.lastIndex) + 1} of ${pages.size}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+        if (showChrome || !zonesEnabled) {
+            Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (pages.isEmpty()) "No pages"
+                            else "Page ${cursorPage.coerceIn(0, pages.lastIndex) + 1} of ${pages.size}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    TextButton(onClick = onOpenLibrary) { Text("Library") }
                 }
-                TextButton(onClick = onOpenLibrary) { Text("Library") }
             }
         }
 
@@ -125,20 +141,54 @@ fun ComicViewport(
                 modifier = Modifier.padding(24.dp)
             )
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
+            // Tap zones resolve against the viewport size, so the list sits
+            // inside a BoxWithConstraints. With zones off this is a plain list
+            // with the WO-003 per-page tap; with zones on, taps resolve via
+            // TapZoneMap and the per-page clickable is dropped so a tap is
+            // handled exactly once.
+            BoxWithConstraints(
+                Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                itemsIndexed(pages, key = { _, file -> file.absolutePath }) { index, file ->
-                    ComicPageStrips(
-                        file = file,
-                        highlighted = index == cursorPage,
-                        modifier = Modifier.clickable { onPageTap(index) }
+                    .then(
+                        if (zonesEnabled) {
+                            Modifier.pointerInput(tapZoneSettings, isRightToLeft, pages.size, cursorPage) {
+                                detectTapGestures { offset ->
+                                    val x = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    val y = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                    when (TapZoneMap.actionAt(tapZoneSettings, isRightToLeft, x, y)) {
+                                        TapAction.MENU -> showChrome = !showChrome
+                                        TapAction.FORWARD -> {
+                                            val next = (cursorPage + 1).coerceAtMost(pages.lastIndex)
+                                            if (next != cursorPage) onPageTap(next)
+                                        }
+                                        TapAction.BACKWARD -> {
+                                            val prev = (cursorPage - 1).coerceAtLeast(0)
+                                            if (prev != cursorPage) onPageTap(prev)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
                     )
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    itemsIndexed(pages, key = { _, file -> file.absolutePath }) { index, file ->
+                        ComicPageStrips(
+                            file = file,
+                            highlighted = index == cursorPage,
+                            modifier = if (zonesEnabled) Modifier
+                            else Modifier.clickable { onPageTap(index) }
+                        )
+                    }
                 }
             }
         }
