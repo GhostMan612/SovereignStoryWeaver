@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,6 +94,11 @@ class MainActivity : FragmentActivity() {
     private lateinit var safImporter: SafBookImporter
     private lateinit var entitlementProvider: ProxyEntitlementProvider
     private lateinit var qaCoordinator: VoiceQaCoordinator
+    // M-01: runtime RECORD_AUDIO request for the voice-input path. Registered
+    // in onCreate; the result re-enters the voice turn (with speech) or runs
+    // it typed-only (denied) — never a silent recognizer attempt.
+    private lateinit var recordAudioPermissionLauncher: ActivityResultLauncher<String>
+
     private lateinit var speechCapturer: SpeechCapturer
     private lateinit var installUidStr: String
 
@@ -158,6 +164,22 @@ class MainActivity : FragmentActivity() {
             }
         )
         speechCapturer = SpeechCapturer(applicationContext)
+        // M-01: register the RECORD_AUDIO request before any voice turn can
+        // run; the launcher result re-enters the turn (see handleVoiceTurn).
+        recordAudioPermissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                Log.i(TAG, "RECORD_AUDIO granted; starting voice turn with speech input")
+                handleVoiceTurnInternal(useSpeech = true)
+            } else {
+                // Denied: no recognizer attempt (it would fail silently).
+                // The typed Ask bar is permanently visible in the reader, so
+                // run the turn typed-only with whatever text is already there.
+                Log.i(TAG, "RECORD_AUDIO denied; voice Q&A uses the typed Ask bar only")
+                handleVoiceTurnInternal(useSpeech = false)
+            }
+        }
         registerThermalListener()
 
         setContent {
@@ -799,6 +821,20 @@ class MainActivity : FragmentActivity() {
      * narration (1.5 s rewind rule inside the service).
      */
     private fun handleVoiceTurn() {
+        // M-01: never call the recognizer without RECORD_AUDIO — it would
+        // fail silently. If not granted, ask; the launcher result re-enters
+        // handleVoiceTurnInternal. (checkSelfPermission is the pre-Android-6
+        // install-time-grant path; the launcher covers the runtime grant.)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            handleVoiceTurnInternal(useSpeech = true)
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun handleVoiceTurnInternal(useSpeech: Boolean) {
         Log.i(TAG, "Companion voice turn requested")
         orbOverrideUntilElapsedMs = SystemClock.elapsedRealtime() + 1600
         fallbackBridge.setCompanionState(CompanionVisualState.LISTENING)
@@ -815,8 +851,8 @@ class MainActivity : FragmentActivity() {
                     Log.i(TAG, "QA unavailable: no text book open")
                 } else {
                     PlaybackCoordinator.qaBegin(this@MainActivity)
-                    question = speechCapturer.captureOnce()
-                        ?: latestAskTextField.takeIf { it.isNotBlank() }
+                    question = if (useSpeech) speechCapturer.captureOnce() else null
+                    question = question ?: latestAskTextField.takeIf { it.isNotBlank() }
                     if (!question.isNullOrBlank()) {
                         fallbackBridge.setCompanionState(CompanionVisualState.THINKING)
                         godotBridge?.setCompanionState(CompanionVisualState.THINKING)

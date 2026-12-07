@@ -17,6 +17,13 @@ import kotlin.coroutines.resume
  * [SpeechRecognizer] session per question — no always-on listening, no
  * Bluetooth SCO downgrade. Returns null on any failure/unavailability so
  * callers fall back to the typed Ask bar.
+ *
+ * Permission precondition (M-01): the caller must hold
+ * `android.permission.RECORD_AUDIO` (declared in AndroidManifest.xml and
+ * requested at runtime by MainActivity before [captureOnce] is called).
+ * Without it [SpeechRecognizer.createSpeechRecognizer] / `startListening`
+ * throws SecurityException, which is swallowed here into a null result —
+ * so a missing permission used to fail silently as a typed fallback.
  */
 class SpeechCapturer(private val context: Context) {
 
