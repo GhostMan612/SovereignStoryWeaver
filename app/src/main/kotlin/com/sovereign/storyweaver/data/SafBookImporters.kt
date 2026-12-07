@@ -2,6 +2,7 @@ package com.sovereign.storyweaver.data
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.sovereign.storyweaver.domain.BookImporter
 import kotlinx.coroutines.Dispatchers
@@ -40,12 +41,27 @@ class CbzBookImporter(
     private val bookContentDb: BookContentDatabase,
     private val pageStore: FileComicPageStore
 ) {
-    fun import(zip: ZipFile, bookId: String, sourceUri: String, title: String): String {
-        val pages = CbzParser.pageEntries(zip)
-        require(pages.isNotEmpty()) { "No comic pages found in CBZ" }
-        pages.forEachIndexed { pageIdx, entry ->
-            val ext = entry.name.substringAfterLast('.', "jpg")
-            zip.getInputStream(entry).use { input ->
+    fun import(zip: ZipFile, bookId: String, sourceUri: String, title: String): String =
+        importFromArchive(ZipArchiveReader(zip), bookId, sourceUri, title, "CBZ")
+
+    /**
+     * Archive-reader import (copy-A A2): the same page-store + books-row
+     * write for any engine — ZipFile-backed CBZ and libarchive-backed CBR
+     * share this path. [format] must be one of the books CHECK values
+     * (CBZ/CBR); CB7/7z archives are stored as CBR.
+     */
+    fun importFromArchive(
+        reader: ArchiveReader,
+        bookId: String,
+        sourceUri: String,
+        title: String,
+        format: String,
+    ): String {
+        val pages = ArchivePageLoader.getPages(reader)
+        require(pages.isNotEmpty()) { "No comic pages found in archive" }
+        pages.forEachIndexed { pageIdx, page ->
+            val ext = page.name.substringAfterLast('.', "jpg")
+            page.stream().use { input ->
                 pageStore.storePage(bookId, pageIdx, ext, input)
             }
         }
@@ -53,7 +69,7 @@ class CbzBookImporter(
             bookId = bookId,
             title = title,
             author = "Unknown",
-            format = "CBZ",
+            format = format,
             sourceUri = sourceUri,
             pageCount = pages.size
         )
@@ -113,7 +129,18 @@ class SafBookImporter(
     private fun importFromTempFile(tempFile: File, bookId: String, sourceUri: String, title: String): String {
         val zip = runCatching { ZipFile(tempFile) }.getOrNull()
         if (zip == null) {
-            // Not a zip at all → plain-text book.
+            // Not a zip at all: RAR/7z (incl. .cbr/.cb7) go through the
+            // libarchive engine (copy-A A2); anything else is plain text.
+            // Sniffed by magic bytes, never by extension. Tar has no magic
+            // and is not routed here (see Archive.sniffFormat).
+            val prefix = tempFile.inputStream().use { it.readNBytes(8) }
+            if (Archive.sniffFormat(prefix) == Archive.ArchiveEngine.LIBARCHIVE) {
+                ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    LibArchiveReader(pfd).use { reader ->
+                        return cbzImporter.importFromArchive(reader, bookId, sourceUri, title, "CBR")
+                    }
+                }
+            }
             return txtImporter.import(tempFile.readText(Charsets.UTF_8), title, bookId, sourceUri)
         }
         zip.use {

@@ -107,6 +107,14 @@ dependencies {
     // controls). Custom AudioTrack pipeline feeds the session player state;
     // no ExoPlayer renderer is used in this phase.
     implementation("androidx.media3:media3-session:1.4.1")
+    // copy-A A2: libarchive for RAR/7z/CB7/CBR archives (Mihon ArchiveReader
+    // port). The wrapper (me.zhanghai.android.libarchive, zhanghai/
+    // libarchive-android) is Apache-2.0 (LICENSE verified live) and the
+    // native libarchive C library is BSD-2-Clause. The bundled
+    // libarchive-jni.so 16 KB ELF alignment is a laptop/CI leg — unverified
+    // on this VM (no Gradle/Android build here). Version 1.1.7 is the one
+    // Mihon main pins in gradle/libs.versions.toml.
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
