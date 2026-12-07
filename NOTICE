@@ -40,3 +40,19 @@ Mihon (https://github.com/mihonapp/mihon), Apache License, Version 2.0
   by default, spreads off by default). No Mihon source file carries a
   per-file license header; the repository-level Apache-2.0 license governs
   (verified 7 Dec 2026).
+
+- A2 archive reading: core/archive/src/main/kotlin/mihon/core/archive/
+  ArchiveReader.kt (mmap over a ParcelFileDescriptor) and
+  ArchiveInputStream.kt (InputStream over the libarchive JNI API),
+  adapted into app/src/main/kotlin/com/sovereign/storyweaver/data/
+  ArchiveReader.kt; app/src/main/java/eu/kanade/tachiyomi/ui/reader/
+  loader/ArchivePageLoader.kt (lazy stream per page, natural-order sort),
+  adapted into data/ArchivePageLoader.kt; source-local/src/main/kotlin/
+  tachiyomi/source/local/io/Archive.kt (extension allowlist), adapted
+  into data/Archive.kt.
+
+libarchive-android (https://github.com/zhanghai/libarchive-android),
+Apache License, Version 2.0 (LICENSE verified live; source files carry
+Apache-2.0 headers). Dependency: me.zhanghai.android.libarchive:library
+1.1.7 (the version Mihon main pins). The underlying native libarchive C
+library is BSD-2-Clause (see libarchive COPYING).
