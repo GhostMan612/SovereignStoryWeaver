@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WO-008 (L1): DEBUG-only override (src/debug/res wins for debug builds):
+     cleartext denied globally except loopback dev endpoints used with
+     `adb reverse tcp:8080` against the local proxy. Release builds use the
+     strict main config (no cleartext anywhere). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

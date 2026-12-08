@@ -8,20 +8,86 @@ import com.sovereign.storyweaver.domain.BookImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /** m-05: whole-file cap for the TXT import path (see [SafBookImporter.importFromTempFile]). */
 const val MAX_TXT_BYTES: Int = 8 * 1024 * 1024
 
+/** WO-008 (M2): cap on the SAF temp copy — a picked file larger than this is
+ * refused before any parse, bounding temp-disk use on the import path. */
+const val MAX_IMPORT_BYTES: Long = 512L * 1024 * 1024
+
+/** WO-008 (M2): comic extraction caps (pages, per-page bytes, total bytes). */
+const val MAX_COMIC_PAGES: Int = 2000
+const val MAX_COMIC_PAGE_BYTES: Long = 64L * 1024 * 1024
+const val MAX_COMIC_EXTRACTED_BYTES: Long = 1024L * 1024 * 1024
+
 /** On-disk comic page store: filesDir/books/<bookId>/p0000.<ext> (WO-003 §1). */
 class FileComicPageStore(private val rootDir: File) {
     fun dirFor(bookId: String): File = File(rootDir, bookId).apply { mkdirs() }
 
-    fun storePage(bookId: String, pageIdx: Int, extension: String, input: InputStream): File {
-        val file = File(dirFor(bookId), "p%04d.%s".format(pageIdx, extension.lowercase()))
-        input.use { inp -> file.outputStream().use { out -> inp.copyTo(out) } }
+    /**
+     * WO-008 (M1/L2): the extension is attacker-controlled (it comes from the
+     * archive entry name), so it is whitelisted against
+     * [CbzParser.IMAGE_EXTENSIONS] — anything else (path separators, `..`,
+     * executables) is rejected instead of being interpolated into a filename.
+     * Bytes land in a `.tmp` sibling under a hard [maxBytes] cap and are
+     * published by same-directory rename, so a crash or over-cap stream never
+     * leaves a corrupt page at the final path.
+     */
+    fun storePage(
+        bookId: String,
+        pageIdx: Int,
+        extension: String,
+        input: InputStream,
+        maxBytes: Long = MAX_COMIC_PAGE_BYTES,
+    ): File {
+        val ext = extension.lowercase().removePrefix(".")
+        require(ext in CbzParser.IMAGE_EXTENSIONS) {
+            "Unsupported comic page extension: $extension"
+        }
+        val dir = dirFor(bookId)
+        val file = File(dir, "p%04d.%s".format(pageIdx, ext))
+        val tmp = File(dir, "${file.name}.tmp")
+        var written = 0L
+        try {
+            input.use { inp ->
+                tmp.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = inp.read(buffer)
+                        if (read < 0) break
+                        written += read
+                        require(written <= maxBytes) {
+                            "Comic page too large: exceeds $maxBytes bytes"
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
+        try {
+            Files.move(
+                tmp.toPath(), file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Exception) {
+                tmp.delete()
+                throw IOException("Failed to publish comic page ${file.name}", e)
+            }
+        }
         return file
     }
 
@@ -64,11 +130,23 @@ class CbzBookImporter(
     ): String {
         val pages = ArchivePageLoader.getPages(reader)
         require(pages.isNotEmpty()) { "No comic pages found in archive" }
+        // WO-008 (M2): bound extraction — page count, per-page size (enforced
+        // in storePage), and cumulative extracted bytes (zip-bomb guard).
+        require(pages.size <= MAX_COMIC_PAGES) {
+            "Comic too large: ${pages.size} pages exceeds $MAX_COMIC_PAGES"
+        }
+        var extractedBytes = 0L
         pages.forEachIndexed { pageIdx, page ->
             val ext = page.name.substringAfterLast('.', "jpg")
-            page.stream().use { input ->
-                pageStore.storePage(bookId, pageIdx, ext, input)
+            val remaining = MAX_COMIC_EXTRACTED_BYTES - extractedBytes
+            require(remaining > 0) { "Comic extraction exceeds $MAX_COMIC_EXTRACTED_BYTES bytes" }
+            val stored = page.stream().use { input ->
+                pageStore.storePage(
+                    bookId, pageIdx, ext, input,
+                    maxBytes = minOf(MAX_COMIC_PAGE_BYTES, remaining),
+                )
             }
+            extractedBytes += stored.length()
         }
         // ComicInfo.xml metadata (copy-A A3): series becomes the title and
         // writer the author, as in Mihon's copyFromComicInfo. Without a
@@ -189,16 +267,26 @@ class SafBookImporter(
             ?: throw IllegalArgumentException("Could not open picked file")
         val temp = File(cacheDir, "import-${System.nanoTime()}.bin")
         val digest = MessageDigest.getInstance("SHA-256")
-        input.use { inp ->
-            temp.outputStream().use { out ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = inp.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                    out.write(buffer, 0, read)
+        var copied = 0L
+        try {
+            input.use { inp ->
+                temp.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = inp.read(buffer)
+                        if (read < 0) break
+                        copied += read
+                        require(copied <= MAX_IMPORT_BYTES) {
+                            "Picked file too large: exceeds $MAX_IMPORT_BYTES bytes"
+                        }
+                        digest.update(buffer, 0, read)
+                        out.write(buffer, 0, read)
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
         }
         val hex = digest.digest().joinToString("") { "%02x".format(it) }
         return temp to hex

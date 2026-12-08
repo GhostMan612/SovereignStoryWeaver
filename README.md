@@ -7,7 +7,7 @@ AI-assisted book and comic/manga reader built **native Android-first (Kotlin + J
 - **Package ID:** `com.sovereign.storyweaver`
 
 ## Product Model
-- **100% Free Forever:** Ebook (EPUB, TXT, PDF) and Comic/Manga (CBZ, CBR, PDF) reader, all onscreen typography/themes, bookmarks, notes, and static virtual reading room backdrop.
+- **100% Free Forever:** Ebook (EPUB, TXT) and Comic/Manga (CBZ/CBR/CB7) reader, all onscreen typography/themes, bookmarks, notes, and static virtual reading room backdrop. (PDF import is roadmap, not shipped.)
 - **Premium (with 10-Day Free Trial):** Expressive natural AI narration, dynamic 3-bus ambient music & SFX soundscapes, reactive Godot 4 room lighting/weather sync, and spoiler-safe interactive voice Q&A strictly grounded in the text read so far.
 
 ## Repository Layout
@@ -26,13 +26,13 @@ SovereignStoryWeaver/
 ├── app/                                   # Native Kotlin + Jetpack Compose Android app
 ├── godot_room/                            # Godot 4 (GLES3) cozy virtual reading room
 ├── proxy/                                 # Thin FastAPI metered proxy (zero keys in APK)
-└── .github/workflows/ci.yml               # CI gates (secret scan, pytest, schema/manifest validation — no JVM unit tests, no APK build yet)
+└── .github/workflows/ci.yml               # CI gates (secret scan, pytest, schema/manifest + JVM tests, APK build + 16 KB ELF/pck gates)
 ```
 
 ## Quickstart (Phase 0 -> Phase 1)
 1. Extract into `C:\SovereignStoryWeaver` and push initial commit to `origin/main`.
 2. Hand `docs/work_orders/WO-001_Phase1_Seed_Vertical_Slice.md` to your coding agent.
-3. Reference the 5 SovereignStoryWeaver 10-Pack Masterbooks in Google Drive (`coding cheat sheets`).
+3. Reference the SovereignStoryWeaver masterbook PDFs in `docs/handbooks/` (20 handbooks, in-repo).
 
 ## WO-001 Status (2026-12-06): Seed Vertical Slice — DONE, device gate passed on attached hardware
 - **JVM gate:** `./gradlew testDebugUnitTest` — 13/13 pass. Tests execute the real

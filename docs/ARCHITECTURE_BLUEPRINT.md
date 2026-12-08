@@ -51,15 +51,15 @@ All external providers and engines sit behind 7 interfaces in `com.sovereign.sto
 
 | Interface | MVP / Test Implementation | Production Implementation |
 | --- | --- | --- |
-| `BookImporter` | `SeedFixtureImporter` + `EpubZipImporter` | EPUB2/3, PDF, CBZ, CBR + LiteRT Panel/OCR |
+| `BookImporter` | JVM test doubles (fixture zips over `EpubParser`/`CbzParser`) | `SafBookImporter` (shipped WO-003): EPUB2/3 (`EpubParser`), CBZ (Zip), CBR/CB7 (libarchive), TXT; comic OCR via ML Kit (shipped WO-007, not LiteRT). PDF import is roadmap. |
 | `NarrationEngine` | `FakeSineNarrationEngine` / `AndroidTtsFallback` | Proxy Streaming Neural TTS (2-sentence prefetch); on-device path (WO-005): `LocalNarrationEngine` — local GGUF directs (phrasing + pauses), Android TTS speaks; TTS-only degradation when no model is loaded |
 | `DirectorEngine` | `RuleBasedMoodDirector` | Proxy Fast-LLM JSON Director (cached per chapter) |
 | `AudioMixerEngine` | `ThreeBusAudioMixer` (Kotlin `AudioTrack` 3-bus, shipped WO-004) | `ThreeBusAudioMixer` — no native Oboe C++ mixer exists |
-| `SpoilerSafeRagEngine` | `SqliteFts5RagEngine` (`end_order <= cursor`) | Hybrid FTS5 + `sqlite-vec` RRF + entity ledger |
+| `SpoilerSafeRagEngine` | `SqliteFts5RagEngine` (`end_order <= cursor`, shipped) | Hybrid FTS5 + `sqlite-vec` RRF + entity ledger (roadmap — not shipped) |
 | `VirtualRoomBridge` | `ComposeFallbackRoomBridge` | `StoryWeaverGodotPlugin` (`GodotFragment` bridge) |
 | `EntitlementProvider` | `ProxyEntitlementProvider` (server + persisted offline math, shipped WO-006) | `ProxyEntitlementProvider` + Play RTDN via the proxy |
 
-## 3. Masterbook Reference Map (Google Drive `coding cheat sheets`)
+## 3. Masterbook Reference Map (`docs/handbooks/` — in-repo PDFs)
 
 - **TTS & Realtime Voice:** `Expressive Neural TTS, Realtime Voice & Barge-In (10-Pack Masterbook)`
 - **Soundscapes & Godot 4 Room:** `Adaptive Soundscapes, Generative SFX & Godot 4 Virtual Room Sync (10-Pack Masterbook)`

@@ -24,6 +24,25 @@ jobs:
           python3 -m pip install -q -r proxy/requirements.txt
           python3 -m pytest proxy/tests/ -q
 
+      # WO-008 (M3): JVM tests + APK build + 16 KB ELF/pck gates. Before this,
+      # CI never ran Gradle, so a JVM failure or a 4 KB-aligned .so merged green.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK (platform 35, NDK, CMake 3.22.1)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+
+      - name: JVM Unit Tests + Debug APK
+        run: bash gradlew testDebugUnitTest assembleDebug --console=plain
+
+      - name: 16 KB ELF Alignment + Godot Pack Gate
+        run: python3 scripts/check_elf_alignment.py app/build/outputs/apk/debug/app-debug.apk
+
       - name: Zero Dead Assets Check
         run: |
           python3 - << 'EOF'
