@@ -6,7 +6,7 @@ under the 4-file Cognitive Root Protocol. A map, not an encyclopedia:
 directory / module topology, entry points, commands, and typed links
 to external knowledge. Pointers only — never inline full docs. Every
 path in the on-main sections below was verified against main's tree
-(`9197f33`, 8 Dec 2026). Distinct from the Codex Brain skill and from
+(`231588a`, 8 Dec 2026, round-3 refresh). Distinct from the Codex Brain skill and from
 the Drive/SQLite Codex store. If this file disagrees with
 `docs/ARCHITECTURE_BLUEPRINT.md`, the blueprint wins on architecture.
 
@@ -39,7 +39,8 @@ yet — adding one is a follow-up, not part of this placement.)
 ├── docs/                       # ARCHITECTURE_BLUEPRINT.md, REPO_STATE.md,
 │                               # audit/, evidence/WO-001..008, handbooks/
 │                               # (23 PDFs), rea-copy-c/, splash/,
-│                               # state/ (7 Dec snapshot, via #53),
+│                               # state/ (7 Dec snapshot via #53,
+│                               # refreshed 8 Dec round 3),
 │                               # work_orders/WO-001..009
 └── .github/workflows/          # ci.yml — single `gates` job (WO-008)
 ```
@@ -47,28 +48,29 @@ yet — adding one is a follow-up, not part of this placement.)
 ## Modules
 
 - `app/src/main/kotlin/com/sovereign/storyweaver/`
-  - `ai/` (17 files) — GGUF store + narration: `SharedGgufStore`,
+  - `ai/` (18 files) — GGUF store + narration: `SharedGgufStore`,
     `SharedGgufLoader`, `SharedGgufDownloader`, `SharedGgufIndex`,
     `SharedGgufGrantStore`, `SharedGgufMigration`, `SharedGgufModels`,
-    `GgufModelManager`, `GgufHeaderParser`, `LocalNarrationEngine`,
+    `SharedGgufStoreLogic`, `GgufModelManager`, `GgufHeaderParser`, `LocalNarrationEngine`,
     `LlamaRuntimeBridge`, `NativeLlamaRuntime`, `ModelsJson`,
     `HardwareTierAdvisor`, `SharedModelSuggester`, `AndroidTtsSpeaker`,
     `WavPcm`.
-  - `data/` (35 files) — two-DB layer + import: `BookContentDatabase`,
+  - `data/` (37 files) — two-DB layer + import: `BookContentDatabase`,
     `UserStateDatabase`, `DatabaseFactory`, `SqliteFts5RagEngine`
     (spoiler gate), `EpubParser`, `CbzParser`, `SafBookImporters`,
     `ArchiveReader`/`ZipArchiveReader`/`LibArchiveReader`,
-    `PanelDetector`, `BubbleIndex`, `EntityIndex`, `ComicInfo`,
-    `DocumentRegistry`, `SeedBook`, `ReaderSettingsStore`.
-  - `audio/` (23 files) — 3-bus mixer + narration: `ThreeBusMixerCore`,
+    `PanelDetector`, `BubbleIndex`, `BubbleOcrIndexer`, `EntityIndex`, `ComicInfo`,
+    `DocumentRegistry`, `SeedBook`, `ReaderSettingsStore`, `WebtoonGenre`.
+  - `audio/` (24 files) — 3-bus mixer + narration: `ThreeBusMixerCore`,
     `ThreeBusAudioMixer`, `StoryPlaybackService`,
-    `AndroidLocalTtsNarrationEngine`, `ReadAlongHighlighter`,
+    `AndroidLocalTtsNarrationEngine`, `UnifiedLocalNarrationEngine`,
+    `ReadAlongHighlighter`,
     `SentenceChunker`, `RuleBasedMoodDirector`, `AmbientBed`,
     `ProceduralSfx`, `VoiceStore`, `TtsFileRecorder`.
-  - `ui/` (15 files) — Compose screens: `ReaderScreen`,
+  - `ui/` (16 files) — Compose screens: `ReaderScreen`,
     `LibraryScreen`, `ComicViewport`, `XRayPanel`, `SettingsSheet`,
     `SplashScreen` + `SplashTiming`, `ModelsScreen`, `TapZoneMap`,
-    `LibraryFilters`, `ReadingTheme`, `ComicFit`.
+    `LibraryFilters`, `ReadingTheme`, `ComicFit`, `ChapterNavigator`.
   - `godot/` (8 files) — room bridge: `StoryWeaverGodotPlugin`
     (`"StoryWeaverBridge"`), `GodotVirtualRoomBridge`,
     `StoryWeaverGodotFragment`, `RoomPresets`, `ThermalPolicy`,
@@ -88,7 +90,8 @@ yet — adding one is a follow-up, not part of this placement.)
 ## Entry points
 
 - `app/src/main/kotlin/com/sovereign/storyweaver/MainActivity.kt`
-  — app entry. (D5: theme picker unwired at this level — no-op.)
+  — app entry. (D5: theme picker wired at this level by #64;
+  device proof still owed.)
 - `app/src/main/kotlin/.../ui/ReaderScreen.kt` — reader; cursor
   is truth (tap-paragraph sets cursor, persisted in `user_state.db`).
 - `app/src/main/kotlin/.../ui/LibraryScreen.kt` + `data/
@@ -113,7 +116,7 @@ yet — adding one is a follow-up, not part of this placement.)
 
 - JVM tests + debug APK (CI `gates` job, JDK 21):
   `bash gradlew testDebugUnitTest assembleDebug --console=plain`
-  — 383 JVM tests (8 Dec 2026).
+  — 433 JVM tests (counted live at main `231588a`, 8 Dec 2026).
 - Proxy tests: `pytest proxy/tests/ -q` — 12/12 (7 Dec snapshot).
 - 16 KB ELF + Godot pack gate:
   `python3 scripts/check_elf_alignment.py
@@ -144,10 +147,13 @@ yet — adding one is a follow-up, not part of this placement.)
   master architecture & invariants), `REPO_STATE.md`,
   `work_orders/WO-001..009` (all landed), `splash/
   LOGO_DESIGN_SPEC.md` (logo spec only — no asset yet).
-- **State snapshot** (`docs/state/`, on main via #53): `README.md`
-  index, `REPO_STATE.md` (7 Dec), `audits/` (adversarial 7 Dec,
-  brain-gap 6 Dec), `gguf/` (global design + WO-005 bodies),
-  `rea/` (pass 1 + pass 2), `specs/` (reconciliation local spec +
+- **State snapshot** (`docs/state/`, on main via #53, refreshed
+  8 Dec round 3): `README.md` index, `REPO_STATE.md` (round-3
+  refresh), `laptop-handoff-2026-12-08.md`, `audits/`
+  (adversarial 7 Dec, brain-gap 6 Dec, re-check 8 Dec round 3),
+  `gguf/` (global design + WO-005 bodies),
+  `rea/` (pass 1 + pass 2 + jadx addendum + copy specs),
+  `specs/` (reconciliation local spec, refreshed round 3, +
   shared-GGUF draft WO), `sweeps/`, `verification/`,
   `work-orders/` (WO-003 draft + push-blocked note).
 - **Audit + REA** (`docs/`): `audit/HOSTILE_AUDIT_REPORT.md`
@@ -165,7 +171,7 @@ yet — adding one is a follow-up, not part of this placement.)
 
 ## Pending — in open PRs, NOT on main (do not cite as on-main paths)
 
-- None. Zero open PRs at snapshot time (8 Dec ~02:20 CST) — the
-  state snapshot (#53), WO-009 splash (#54), and handbook
-  placements #55–#58 all merged. Re-verify before citing; PRs
-  land fast here.
+- None. Zero open PRs at snapshot time (8 Dec ~14:05 CST, main
+  `231588a`, round-3 refresh) — the C1 sidecar (#71), Komikku
+  navigator (#69), and LAME registration (#70) all merged.
+  Re-verify before citing; PRs land fast here.

@@ -9,7 +9,7 @@ every PR. Distinct from the Codex Brain skill and from the
 Drive/SQLite Codex store. If this file disagrees with
 `docs/ARCHITECTURE_BLUEPRINT.md`, the blueprint wins on architecture.
 
-**Snapshot date:** 8 Dec 2026. Main verified live ~02:20 CST.
+**Snapshot date:** 8 Dec 2026. Main verified live ~14:05 CST (round-3 refresh; supersedes the ~02:20 CST snapshot).
 
 **For changing state, read `docs/state/README.md`** (on main via
 #53) and `docs/REPO_STATE.md`. Open-PR states, CI results, and the
@@ -18,30 +18,36 @@ This file carries only the slow-moving facts.
 
 ## Verified main
 
-- Main: `9197f33` — "docs(state): place 7 Dec 2026 state snapshot
-  (#53)", squash-merged 8 Dec 2026 ~01:51 CST under Glenn's
-  auto-merge order. Prior head `4220b56` (#58, handbooks README
-  refresh).
-- WO-001–WO-009 all on main. Latest merges: #54 WO-009 splash,
-  #55 OSS Licensing v1.2, #56 Offline Backup/Restore, #57 Android
-  Graphics 4-Pack, #58 README refresh, #53 state snapshot.
-- Zero open PRs, zero open issues (7 Dec snapshot; re-verify —
-  PRs land fast here).
+- Main: `231588a` — "Copy-C C1 round 3: v1 per-book bubble-index
+  sidecar — producer, hit-test, versioning (#71)", squash-merged
+  8 Dec 2026 ~14:05 CST under Glenn's auto-merge order. Prior head
+  `803b86c` (#70, LAME registration).
+- WO-001–WO-009 all on main. Latest merges: #68 REPO_STATE refresh,
+  #69 Komikku navigator, #70 LAME registration, #71 C1 bubble-index
+  sidecar v1 (round 3); #59–#67 round 2 (foundation, jsoup, Godot
+  4 v1.1, Komikku auto-webtoon, GGUF hosting, D5, TTS unification,
+  m-11 DB half, harness fix).
+- Zero open PRs, zero open issues (verified live 8 Dec ~14:05 CST).
 - 23 handbook PDFs on main (`docs/handbooks/` + README index).
 - CI: single `gates` job (`.github/workflows/ci.yml`) — secret
   scan + proxy pytest + JVM tests + debug APK + 16 KB ELF / Godot
   pack gate + zero-dead-assets + schema/manifest validation.
-  CI green on `9197f33` was still in progress at snapshot time;
-  CI green on `4220b56` was `success` — re-verify the `9197f33`
+  CI green on `231588a` was still in progress at refresh time;
+  CI green on `803b86c` was `success` — re-verify the `231588a`
   run before citing it.
 
 ## Test counts (verified)
 
-- JVM unit tests: **383** (`docs/handbooks/README.md`, 8 Dec
-  2026). Per-WO counts from the 7 Dec snapshot: WO-001 13/13,
-  WO-002 20/20, WO-003 28/28, WO-004 38/38, WO-005 41/41,
-  WO-006 46/46. WO-007/008/009 counts were not broken out in the
-  snapshot — re-verify before citing per-WO numbers past WO-006.
+- JVM unit tests: **433** `@Test` across 44 files (counted live at
+  main `231588a`: 383 at `d93db6a` + 50 in 8 new files —
+  `BookContentWindowTest` 8, `BubbleSidecarTest` 10,
+  `ChapterNavigatorTest` 3, `JsoupEpubParserTest` 2,
+  `ThemePrefsTest` 8, `WebtoonGenreTest` 6, `GgufPrefBridgeTest` 4,
+  `UnifiedLocalNarrationEngineTest` 9). Per-WO counts from the
+  7 Dec snapshot: WO-001 13/13, WO-002 20/20, WO-003 28/28,
+  WO-004 38/38, WO-005 41/41, WO-006 46/46. WO-007/008/009 counts
+  were not broken out in the snapshot — re-verify before citing
+  per-WO numbers past WO-006.
 - Proxy pytest: **12/12** (7 Dec snapshot; CI runs
   `pytest proxy/tests/ -q` on every push).
 - Android instrumented: 1 file on main —
@@ -60,11 +66,17 @@ PREMIUM expiry), M-06 (QA cursor gate), M-07 (entity_facts writer),
 M-09 (trial_state table), m-02, m-04, m-05, m-06, m-07–m-10,
 m-12–m-14, M-08 doc half + the CI workflow fix (WO-008). **No live
 spoiler leak found on main.**
-- Still open (decision or build): M-02 proxy auth, M-03 durable
-  entitlement store, M-04/M-05 real TTS upstream + release domain,
-  m-03 dialogue-voice precondition, m-11 windowed `loadBook`,
-  m-15 account / Play-licensing identity, D5 theme unwiring,
-  TTS unification, Qwen3.5-0.8B pin (no URL/hash — Glenn's call).
+- Still open (decision or build — round-3 re-check, 8 Dec 2026:
+  18 closed / 7 still open / 0 regressed / 0 new): M-02 proxy
+  auth, M-03 durable entitlement store, M-04/M-05 real TTS
+  upstream + release domain, m-03 dialogue-voice precondition
+  (mechanical half done in #65; cast resolution + G-06 still
+  open), m-11 windowed `loadBook` (pure-DB half done in #66;
+  service sliding-window still open), m-15 account /
+  Play-licensing identity, Qwen3.5-0.8B pin (no URL/hash —
+  Glenn's call). Code done, device proof owed: D5 theme wiring
+  (#64), TTS unification (#65), C1 bubble-index sidecar (#71,
+  Compose gesture + `bubblesByPage` feed owed).
 - Two regressions found and repaired during the 7 Dec merge run:
   #26's rebase dropped D1 tap zones (restored by #47); #34's hook
   placement (fixed pre-commit).
@@ -128,13 +140,16 @@ spoiler leak found on main.**
   M-04/M-05, m-03 dialogue-voice precondition, m-15 account /
   Play-licensing identity, voice-pack store sibling
   `Documents/.Sovereign_Voices`. (M-08 CI workflow is fixed by
-  WO-008 — closed, not owed.)
+  WO-008 — closed, not owed; residual: secret scan still excludes
+  `proxy/`, Glenn's browser/laptop step.)
 - **GGUF D9–D14 + D13 lease/refcount deletion guard; D6 2×
   free-space gate; D14 missing-model scan.**
 - **Logo design** — spec at `docs/splash/LOGO_DESIGN_SPEC.md`;
   no logo asset exists yet. Glenn's call.
 - Full list with options: `docs/state/specs/
-  reconciliation-local-spec-2026-12-07.md` (on main via #53).
+  reconciliation-local-spec-2026-12-07.md` (on main, refreshed in
+  the round-3 refresh). Laptop handoff: `docs/state/
+  laptop-handoff-2026-12-08.md`.
 
 ## Standing rules (pointers, not copies)
 

@@ -66,7 +66,8 @@ architecture and the overlay wins on fleet-wide directives.
    `android.database.sqlite`.
 4. **Narration boundary.** A GGUF LLM generates text, not speech —
    it directs, Android TTS speaks. GGUF-directed narration routes
-   through Bus 1 (TTS unification still open — see intent.md).
+   through Bus 1 via the single local narration path (#65); device
+   proof still owed — see intent.md.
 5. **SAF-only storage.** No direct-I/O branch, no
    `MANAGE_EXTERNAL_STORAGE` shortcut. Library import goes through
    the SAF picker + onboarding.

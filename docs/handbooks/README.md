@@ -232,7 +232,7 @@ verified against that workflow. Device (ADB) gates still run manually.
 - Pack 1 (GGUF/quant/KV) and Pack 5 (Android NDK llama.cpp) are the WO-005 shipped material; the code now exists to check the book against.
 - Pack 8 (offline model delivery / SHA-256 / storage hygiene) maps to the repo's existing SHA-256 practice: WO-003's `SafBookImporter` does temp-file streaming SHA-256 (commit `cc125a8` message, verified live), now also applied to model delivery in the GGUF store.
 - Pack 9 (benchmarking / CI model gates): CI now runs the JVM tests and builds the debug APK (WO-008; see the header note) — the model-gate shape the book describes has CI to hook into, but no model benchmark gate exists yet.
-- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) is in flight, not landed.
+- The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) is shipped (PR #7, squash `c601ef2`).
 
 ### Corrections
 
