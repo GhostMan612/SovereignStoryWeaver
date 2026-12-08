@@ -236,19 +236,28 @@ object PanelDetector {
      * top-then-side ordering, which the per-book sidecar lets a later
      * detector (or manual order) correct.
      */
-    fun orderForReading(rects: List<NormalizedRect>, rtl: Boolean = false): List<NormalizedRect> {
-        if (rects.isEmpty()) return rects
-        val sorted = rects.sortedWith(compareBy({ it.centerY }, { it.centerX }))
-        val rows = mutableListOf<MutableList<NormalizedRect>>()
-        for (rect in sorted) {
+    fun orderForReading(rects: List<NormalizedRect>, rtl: Boolean = false): List<NormalizedRect> =
+        orderForReading(rects, { it }, rtl)
+
+    /**
+     * Generic form of [orderForReading]: sorts any items by the rect each
+     * one carries (copy-C C1 round 3: [BubbleOcrIndexer] orders OCR blocks
+     * and bubble clusters with the same row-banding rule).
+     */
+    fun <T> orderForReading(items: List<T>, rectOf: (T) -> NormalizedRect, rtl: Boolean = false): List<T> {
+        if (items.isEmpty()) return items
+        val sorted = items.sortedWith(compareBy({ rectOf(it).centerY }, { rectOf(it).centerX }))
+        val rows = mutableListOf<MutableList<T>>()
+        for (item in sorted) {
+            val rect = rectOf(item)
             val row = rows.firstOrNull { row ->
-                val band = row.maxOf { it.h } / 2f
-                kotlin.math.abs(row.first().centerY - rect.centerY) <= band
+                val band = row.maxOf { rectOf(it).h } / 2f
+                kotlin.math.abs(rectOf(row.first()).centerY - rect.centerY) <= band
             }
-            if (row != null) row += rect else rows += mutableListOf(rect)
+            if (row != null) row += item else rows += mutableListOf(item)
         }
         return rows.flatMap { row ->
-            if (rtl) row.sortedByDescending { it.centerX } else row.sortedBy { it.centerX }
+            if (rtl) row.sortedByDescending { rectOf(it).centerX } else row.sortedBy { rectOf(it).centerX }
         }
     }
 }

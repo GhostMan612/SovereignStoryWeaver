@@ -88,3 +88,54 @@ network fetch is involved.
 - Compose rendering / full Gradle Android build / device legs are
   laptop/CI-only — never claimed here. `ComicViewport` changes keep the
   existing call site compiling unchanged (new params have defaults).
+
+## v1 sidecar completion (round 3, 8 Dec 2026)
+
+The copy-C C1 PR shipped the sidecar storage, the zoom math, and the
+detector — but nothing in production populated `comic_bubbles`: the
+WO-007 pipeline wrote panels + sentences only, `PanelDetector.detectBubbles`
+had no production caller, and `MainActivity` never passed `bubblesByPage`
+to `ComicViewport`, so the zoom sequence could never activate. This round
+closes the producer leg (the jadx addendum's Play Books finding is the
+model: regions are precomputed, versioned per book, cached per segment,
+and the client only hit-tests the tap point against stored rects).
+
+- **Producer — `data/BubbleOcrIndexer.kt` (new, pure Kotlin).** Clusters
+  the WO-007 ML Kit text-block rects per panel into bubble rects (union +
+  pad, clamped to the page) with joined text, in reading order
+  (`BUBBLE_INDEX_VERSION = "ocr-blocks-v1"`). SFX blocks are filtered by
+  the caller via `VisualSfxClassifier`. Known v1 limits, in the file KDoc:
+  text-less bubbles produce no rect (the grid `detectBubbles` stays the
+  unwired fallback); centre-banded row ordering puts a tall multi-line
+  bubble after a short neighbour even when the tops align.
+- **Hit-test — `BubbleZoomSession.hitTest(x, y)` + `zoomTo(bubble)`**
+  (`data/BubbleIndex.kt`). The Play Books double-tap mechanism as pure
+  functions: rect containment against stored rects, first hit in reading
+  order. The Compose double-tap gesture that calls them is laptop-only.
+- **Versioning — `bubble_index_versions(book_id, page_idx,
+  detector_version, indexed_at_epoch_ms)`** (`schema/book_content_v1.sql`
+  + byte-identical assets copy) with `ComicLayoutStore.putBubbleIndexVersion`
+  / `bubbleIndexVersion`. Per page, because indexing runs lazily per page:
+  a page whose stamp differs from the current builder version is
+  re-indexed on next prefetch; a page with no bubbles still gets a stamp.
+- **Wiring — `comic/ComicOcrPipeline.kt`** (constructor takes an optional
+  `ComicLayoutStore`, default null = old behaviour), **`data/
+  DatabaseFactory.kt`** (exposes `layoutStore`), **`MainActivity.kt`**
+  (passes it). `processPage` keeps full block rects (blocks with no usable
+  bounding box are now dropped instead of falling through as (0,0)
+  centres), persists bubbles + bubble text + stamp after
+  `replaceComicPage`, and treats a segmented page as done only when its
+  bubble stamp is current.
+- **Tests — `app/src/test/kotlin/com/sovereign/storyweaver/
+  BubbleSidecarTest.kt`** (9 new). JVM: OK (31 tests) — the 9 new plus
+  the 14 pre-existing `CopyCPanelZoomTest` plus `SchemaInitTest` /
+  `SqlScriptSplitterTest`, via the C1 harness pattern (kotlinc 2.2.0 +
+  Temurin JDK 17, sqlite-jdbc). The Android-side wiring is CI-verified
+  (`gradlew testDebugUnitTest assembleDebug`), not JVM-verified here.
+
+Still laptop-only after this PR: the Compose double-tap gesture calling
+`hitTest`/`zoomTo` in `ComicViewport`, feeding `bubblesByPage` from the
+store in `MainActivity` (the viewport param defaults to empty, so the
+sequence still cannot activate until that leg lands), and device
+verification of the zoom on a real comic. v2 (on-device GGUF/vision
+detector) is NOT built — Play Books itself does no on-device detection.

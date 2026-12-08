@@ -181,3 +181,21 @@ CREATE TABLE IF NOT EXISTS comic_bubbles (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_comic_bubbles_page ON comic_bubbles(book_id, page_idx, bubble_order);
+
+-- Copy-C C1 round 3: per-page bubble-index version stamp.
+-- Play Books versions panelization per volume so a content or detector
+-- change invalidates stale regions. StoryWeaver stamps per page because
+-- indexing runs lazily per page. The pipeline re-indexes a page whose
+-- stored version differs from the current builder version. A page with
+-- no bubbles still gets a stamp, so indexed with none found is
+-- distinguishable from never indexed.
+-- NOTE: SqlScriptSplitter strips only full-line comments, so this block
+-- uses no trailing inline comments and no quotes in comment text.
+CREATE TABLE IF NOT EXISTS bubble_index_versions (
+    book_id TEXT NOT NULL,
+    page_idx INTEGER NOT NULL,
+    detector_version TEXT NOT NULL,
+    indexed_at_epoch_ms INTEGER NOT NULL,
+    PRIMARY KEY (book_id, page_idx),
+    FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) STRICT;
