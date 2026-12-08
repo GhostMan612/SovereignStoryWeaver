@@ -172,6 +172,23 @@ class GgufModelManager(
     fun adoptPickedFolder(treeUri: Uri): PickedFolderValidation =
         store.adoptPickedFolder(treeUri)
 
+    /**
+     * Bridges a GGUF folder URI the onboarding/settings picker stored in
+     * user-state prefs ([UserStateRepository.StoragePrefs.ggufFolderUri])
+     * into the grant store — the pick alone never reached the store, so
+     * without this the Models screen sees no grant. Returns null when
+     * there is nothing to bridge (no pref, or a grant is already stored);
+     * otherwise the adoption validation (a rejection means the stored pref
+     * names a folder that is no longer the shared folder — the user
+     * re-picks; nothing is stored on rejection).
+     */
+    fun bridgePrefFolder(prefFolderUri: String?): PickedFolderValidation? {
+        if (!SharedGgufStoreLogic.shouldBridgePrefFolder(store.storedTreeUri, prefFolderUri)) {
+            return null
+        }
+        return store.adoptPickedFolder(Uri.parse(prefFolderUri))
+    }
+
     /** Forgets the folder (unloads any loaded model first) so the user can pick again. */
     suspend fun changeFolder() {
         withContext(Dispatchers.IO) {
