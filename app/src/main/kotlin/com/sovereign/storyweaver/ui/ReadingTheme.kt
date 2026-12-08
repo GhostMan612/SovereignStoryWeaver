@@ -238,3 +238,107 @@ fun formatFooter(
     }
     return parts.joinToString(" · ")
 }
+
+/**
+ * D5 theme wiring (MainActivity level): the reader's theme state as one
+ * value — profile + typography + footer — persisted in user_state.db as
+ * plain preference rows (no schema change; same pattern as RoomPrefs /
+ * AudioPrefs). [encode] flattens the value to preference key/value pairs;
+ * [decode] rebuilds it, defaulting every missing, malformed, or unknown
+ * entry (a hand-edited row can never crash the reader: out-of-range
+ * numbers are coerced by [TypographySettings]' coerced getters, unknown
+ * enum names fall back to their defaults).
+ *
+ * The profile key is validated by [ReadingThemeProfiles.byKey] (unknown
+ * keys read as Day), so the stored value is always a real profile.
+ */
+data class ThemePrefs(
+    val profileKey: String = "day",
+    val typography: TypographySettings = TypographySettings(),
+    val footerSettings: FooterSettings = FooterSettings(),
+) {
+    /** The resolved profile (unknown keys read as Day). */
+    val profile: ReadingThemeProfile get() = ReadingThemeProfiles.byKey(profileKey)
+
+    /** Preference key/value pairs for user_state.db. */
+    fun encode(): Map<String, String> = mapOf(
+        KEY_PROFILE to profileKey,
+        KEY_FONT_FAMILY to typography.fontFamily,
+        KEY_FONT_SIZE_SP to typography.fontSizeSp.toString(),
+        KEY_LINE_SPACING_PERCENT to typography.lineSpacingPercent.toString(),
+        KEY_MARGIN_DP to typography.marginDp.toString(),
+        KEY_ALIGNMENT to typography.alignment.name,
+        KEY_HYPHENATION to typography.hyphenation.toString(),
+        KEY_CSS_FONT to typography.cssObedience.obeyFont.toString(),
+        KEY_CSS_FONT_SIZE to typography.cssObedience.obeyFontSize.toString(),
+        KEY_CSS_LINE_HEIGHT to typography.cssObedience.obeyLineHeight.toString(),
+        KEY_CSS_MARGINS to typography.cssObedience.obeyMargins.toString(),
+        KEY_FOOTER_MODE to footerSettings.progressMode.name,
+        KEY_FOOTER_CLOCK to footerSettings.showClock.toString(),
+        KEY_FOOTER_BATTERY to footerSettings.showBattery.toString(),
+    )
+
+    companion object {
+        const val KEY_PROFILE = "theme_profile"
+        const val KEY_FONT_FAMILY = "theme_font_family"
+        const val KEY_FONT_SIZE_SP = "theme_font_size_sp"
+        const val KEY_LINE_SPACING_PERCENT = "theme_line_spacing_percent"
+        const val KEY_MARGIN_DP = "theme_margin_dp"
+        const val KEY_ALIGNMENT = "theme_alignment"
+        const val KEY_HYPHENATION = "theme_hyphenation"
+        const val KEY_CSS_FONT = "theme_css_obey_font"
+        const val KEY_CSS_FONT_SIZE = "theme_css_obey_font_size"
+        const val KEY_CSS_LINE_HEIGHT = "theme_css_obey_line_height"
+        const val KEY_CSS_MARGINS = "theme_css_obey_margins"
+        const val KEY_FOOTER_MODE = "theme_footer_mode"
+        const val KEY_FOOTER_CLOCK = "theme_footer_clock"
+        const val KEY_FOOTER_BATTERY = "theme_footer_battery"
+
+        /** Every preference key this value owns (for bulk load). */
+        val KEYS: List<String> = listOf(
+            KEY_PROFILE, KEY_FONT_FAMILY, KEY_FONT_SIZE_SP, KEY_LINE_SPACING_PERCENT,
+            KEY_MARGIN_DP, KEY_ALIGNMENT, KEY_HYPHENATION, KEY_CSS_FONT,
+            KEY_CSS_FONT_SIZE, KEY_CSS_LINE_HEIGHT, KEY_CSS_MARGINS,
+            KEY_FOOTER_MODE, KEY_FOOTER_CLOCK, KEY_FOOTER_BATTERY,
+        )
+
+        /** Rebuilds the value from preference rows; unknown/missing entries default. */
+        fun decode(values: Map<String, String?>): ThemePrefs {
+            val defaults = ThemePrefs()
+            val typo = defaults.typography
+            val footer = defaults.footerSettings
+            return ThemePrefs(
+                profileKey = values[KEY_PROFILE]?.takeIf { it.isNotBlank() } ?: defaults.profileKey,
+                typography = typo.copy(
+                    fontFamily = values[KEY_FONT_FAMILY]?.takeIf { it.isNotBlank() } ?: typo.fontFamily,
+                    fontSizeSp = values[KEY_FONT_SIZE_SP]?.toFloatOrNull() ?: typo.fontSizeSp,
+                    lineSpacingPercent = values[KEY_LINE_SPACING_PERCENT]?.toIntOrNull()
+                        ?: typo.lineSpacingPercent,
+                    marginDp = values[KEY_MARGIN_DP]?.toIntOrNull() ?: typo.marginDp,
+                    alignment = values[KEY_ALIGNMENT]?.let {
+                        runCatching { ReaderTextAlignment.valueOf(it) }.getOrNull()
+                    } ?: typo.alignment,
+                    hyphenation = values[KEY_HYPHENATION]?.toBooleanStrictOrNull() ?: typo.hyphenation,
+                    cssObedience = typo.cssObedience.copy(
+                        obeyFont = values[KEY_CSS_FONT]?.toBooleanStrictOrNull()
+                            ?: typo.cssObedience.obeyFont,
+                        obeyFontSize = values[KEY_CSS_FONT_SIZE]?.toBooleanStrictOrNull()
+                            ?: typo.cssObedience.obeyFontSize,
+                        obeyLineHeight = values[KEY_CSS_LINE_HEIGHT]?.toBooleanStrictOrNull()
+                            ?: typo.cssObedience.obeyLineHeight,
+                        obeyMargins = values[KEY_CSS_MARGINS]?.toBooleanStrictOrNull()
+                            ?: typo.cssObedience.obeyMargins,
+                    ),
+                ),
+                footerSettings = footer.copy(
+                    progressMode = values[KEY_FOOTER_MODE]?.let {
+                        runCatching { FooterProgressMode.valueOf(it) }.getOrNull()
+                    } ?: footer.progressMode,
+                    showClock = values[KEY_FOOTER_CLOCK]?.toBooleanStrictOrNull() ?: footer.showClock,
+                    showBattery = values[KEY_FOOTER_BATTERY]?.toBooleanStrictOrNull()
+                        ?: footer.showBattery,
+                ),
+            )
+        }
+    }
+}
