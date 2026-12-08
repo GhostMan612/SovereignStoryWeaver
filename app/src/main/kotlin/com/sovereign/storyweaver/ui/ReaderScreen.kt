@@ -160,6 +160,22 @@ fun ReaderScreen(
         val idx = blocks.indexOfFirst { (it.chapterIdx to it.paragraphIdx) == cursorBlockKey }
         if (idx >= 0) idx + 1 else 1
     }
+    // REA pass-2 copy (Komikku ChapterNavigator, Apache-2.0): chapter
+    // scrubber + page slider. Webtoon modes get the vertical side rail;
+    // pager modes get the horizontal bar in the chrome header. Jumps go
+    // through onCursorChange — the LaunchedEffect above scrolls the list
+    // to the cursor block, so no explicit scroll call is needed here.
+    val isVerticalStrip = readingMode == ReadingMode.WEBTOON ||
+        readingMode == ReadingMode.CONTINUOUS_VERTICAL
+    val currentChapterIdx = chapterIndexForOrder(chapters, cursorOrder)
+    fun jumpToChapter(idx: Int) {
+        val target = chapters.getOrNull(idx) ?: return
+        sentences.firstOrNull { it.chapterIdx == target.chapterIdx }
+            ?.let(onCursorChange)
+    }
+    fun jumpToPage(blockIdx: Int) {
+        blocks.getOrNull(blockIdx)?.sentences?.firstOrNull()?.let(onCursorChange)
+    }
     val playingBlockKey = remember(blocks, playingOrder) {
         if (playingOrder < 0) null else blocks.firstOrNull { block ->
             block.sentences.any { it.globalOrder == playingOrder }
@@ -243,10 +259,45 @@ fun ReaderScreen(
                             readingMode = readingMode,
                             onReadingModeChange = onReadingModeChange
                         )
+                        // REA pass-2 copy (Komikku ChapterNavigator): the
+                        // horizontal bar for pager modes; webtoon modes get
+                        // the vertical rail beside the text instead.
+                        if (!isVerticalStrip && (chapters.size > 1 || totalPages > 1)) {
+                            ChapterNavigator(
+                                isRtl = isRightToLeft,
+                                isVerticalSlider = false,
+                                onNextChapter = { jumpToChapter(currentChapterIdx + 1) },
+                                enabledNext = currentChapterIdx < chapters.lastIndex,
+                                onPreviousChapter = { jumpToChapter(currentChapterIdx - 1) },
+                                enabledPrevious = currentChapterIdx > 0,
+                                currentPage = currentPageNumber,
+                                currentPageText = currentPageNumber.toString(),
+                                totalPages = totalPages,
+                                onPageIndexChange = { jumpToPage(it) },
+                            )
+                        }
                     }
                 }
             }
 
+            // REA pass-2 copy (Komikku ChapterNavigator): webtoon modes
+            // get the vertical chapter rail beside the text; pager modes
+            // get the horizontal bar in the chrome header instead.
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (showChrome && isVerticalStrip && (chapters.size > 1 || totalPages > 1)) {
+                    ChapterNavigator(
+                        isRtl = isRightToLeft,
+                        isVerticalSlider = true,
+                        onNextChapter = { jumpToChapter(currentChapterIdx + 1) },
+                        enabledNext = currentChapterIdx < chapters.lastIndex,
+                        onPreviousChapter = { jumpToChapter(currentChapterIdx - 1) },
+                        enabledPrevious = currentChapterIdx > 0,
+                        currentPage = currentPageNumber,
+                        currentPageText = currentPageNumber.toString(),
+                        totalPages = totalPages,
+                        onPageIndexChange = { jumpToPage(it) },
+                    )
+                }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -294,6 +345,7 @@ fun ReaderScreen(
                         }
                     }
                 }
+            }
             }
 
             if (showChrome) {
