@@ -34,6 +34,10 @@ class BookContentRepository(
     suspend fun sentences(bookId: String): List<CanonicalSentence> =
         withContext(Dispatchers.IO) { bookContentDb.sentences(bookId) }
 
+    /** m-11 DB half: one page of a book's sentences, in global_order. */
+    suspend fun sentencesWindowed(bookId: String, offset: Int, limit: Int): List<CanonicalSentence> =
+        withContext(Dispatchers.IO) { bookContentDb.sentencesWindowed(bookId, offset, limit) }
+
     suspend fun chapters(bookId: String): List<ChapterRange> =
         withContext(Dispatchers.IO) { bookContentDb.chapters(bookId) }
 

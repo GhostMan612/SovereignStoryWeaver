@@ -431,27 +431,58 @@ class BookContentDatabase(
     }
 
     fun sentences(bookId: String): List<CanonicalSentence> =
-        sql.query(
-            """
-            SELECT global_order, chapter_idx, paragraph_idx, sentence_id, text, style_hint, speaker_key, page_idx, bbox_norm_json
-            FROM sentences WHERE book_id = ? ORDER BY global_order ASC
-            """.trimIndent(),
-            listOf(bookId)
-        ).map { row ->
-            CanonicalSentence(
-                bookId = bookId,
-                globalOrder = row.intAt("global_order"),
-                chapterIdx = row.intAt("chapter_idx"),
-                paragraphIdx = row.intAt("paragraph_idx"),
-                sentenceId = row.stringAt("sentence_id"),
-                text = row.stringAt("text"),
-                speakerKey = row.stringAt("speaker_key"),
-                styleHint = runCatching { DeliveryStyle.valueOf(row.stringAt("style_hint")) }
-                    .getOrDefault(DeliveryStyle.CALM),
-                pageIdx = (row["page_idx"] as? Number)?.toInt(),
-                bboxNormJson = row.stringOrNull("bbox_norm_json")
+        mapSentenceRows(
+            bookId,
+            sql.query(
+                """
+                SELECT global_order, chapter_idx, paragraph_idx, sentence_id, text, style_hint, speaker_key, page_idx, bbox_norm_json
+                FROM sentences WHERE book_id = ? ORDER BY global_order ASC
+                """.trimIndent(),
+                listOf(bookId)
             )
-        }
+        )
+
+    /**
+     * m-11 pure-DB half (L-07): one page of a book's sentences, in
+     * global_order. The service still loads the whole book today; this is
+     * the query the windowed loadBook will page through (service /
+     * prefetch / director / seek restructure is the Gradle+device
+     * follow-up). `limit` <= 0 returns empty — SQLite treats LIMIT -1 as
+     * "no limit", so the guard must happen here; a negative `offset`
+     * coerces to 0. Served by the existing (book_id, global_order) PK.
+     */
+    fun sentencesWindowed(bookId: String, offset: Int, limit: Int): List<CanonicalSentence> {
+        if (limit <= 0) return emptyList()
+        return mapSentenceRows(
+            bookId,
+            sql.query(
+                """
+                SELECT global_order, chapter_idx, paragraph_idx, sentence_id, text, style_hint, speaker_key, page_idx, bbox_norm_json
+                FROM sentences WHERE book_id = ? ORDER BY global_order ASC LIMIT ? OFFSET ?
+                """.trimIndent(),
+                listOf(bookId, limit, offset.coerceAtLeast(0))
+            )
+        )
+    }
+
+    private fun mapSentenceRows(
+        bookId: String,
+        rows: List<Map<String, Any?>>
+    ): List<CanonicalSentence> = rows.map { row ->
+        CanonicalSentence(
+            bookId = bookId,
+            globalOrder = row.intAt("global_order"),
+            chapterIdx = row.intAt("chapter_idx"),
+            paragraphIdx = row.intAt("paragraph_idx"),
+            sentenceId = row.stringAt("sentence_id"),
+            text = row.stringAt("text"),
+            speakerKey = row.stringAt("speaker_key"),
+            styleHint = runCatching { DeliveryStyle.valueOf(row.stringAt("style_hint")) }
+                .getOrDefault(DeliveryStyle.CALM),
+            pageIdx = (row["page_idx"] as? Number)?.toInt(),
+            bboxNormJson = row.stringOrNull("bbox_norm_json")
+        )
+    }
 
     fun chapters(bookId: String): List<ChapterRange> =
         sql.query(
