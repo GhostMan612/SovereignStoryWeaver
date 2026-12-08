@@ -281,7 +281,8 @@ verified against that workflow. Device (ADB) gates still run manually.
 
 ## Godot 4 (10-Pack box set)
 
-- **File:** `docs/handbooks/godot4_complete_masterbook.pdf` — 1,749,554 bytes, SHA-256 `6830f9d7e894dea5…`, 25 pages (measured with `pdfinfo`)
+- **File:** `docs/handbooks/godot4_complete_masterbook.pdf` — 1,750,089 bytes, SHA-256 `a4f7d915640e92f0…` (full: `a4f7d915640e92f0d1170464ffccd0d575fcb749bb33f93a805094b03c0095ff`), 25 pages (measured with `pdfinfo`)
+- **Source:** Google Drive `coding cheat sheets`, file id `1DoA6au__geOTMJan08botd0a7KtEG2Vf` — "00 - Master Godot 4 Handbook (10-Pack Complete Edition v1.1).pdf", modified 2026-12-07T15:24:38.929Z
 - **Placed file is the 10-pack complete only.** The 4-pack combined (866,266 bytes) is NOT placed; the box-set complete is the file.
 
 ### Pack map
@@ -307,7 +308,7 @@ verified against that workflow. Device (ADB) gates still run manually.
 
 ### Corrections
 
-- None found in this pass.
+- v1.1 re-place (8 Dec 2026): the placed file was the pre-patch Drive bytes (1,749,554 bytes, SHA-256 `6830f9d7e894dea5…`); replaced with the patched v1.1 (1,750,089 bytes, SHA-256 `a4f7d915640e92f0…`). The patch updates the version wording Godot 4.4+ → 4.5+ and the export guidance to "Use Godot 4.5+ / NDK r28b export". The 4-pack combined (866,266 bytes) remains NOT placed.
 
 ### Decisions for Glenn
 
