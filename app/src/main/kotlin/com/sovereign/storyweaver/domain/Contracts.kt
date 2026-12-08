@@ -23,6 +23,16 @@ sealed interface VoiceEvent {
     data class Error(val retryable: Boolean, val code: String) : VoiceEvent
 }
 
+/**
+ * m-03 mechanical half (single voice-resolution point): the one place that
+ * names the narrator voice profile used for narration cues and QA replies.
+ * Today this is the fixed WO-004 profile; speaker/style extraction and
+ * cast resolution (G-06, Glenn's decision, still open) will resolve
+ * through this point when they land — no call site names a profile
+ * directly, and nothing here changes gating.
+ */
+const val NARRATOR_VOICE_PROFILE_ID = "narrator_warm_baritone"
+
 interface NarrationEngine {
     val providerId: String
     fun synthesizeStream(cue: DirectedSentence): Flow<VoiceEvent>

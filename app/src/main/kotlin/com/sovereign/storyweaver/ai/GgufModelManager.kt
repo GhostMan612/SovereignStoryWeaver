@@ -74,6 +74,35 @@ class GgufModelManager(
     /** The narration engine behind `NarrationEngine` (providerId `local-gguf`). */
     val narrationEngine: NarrationEngine = LocalNarrationEngine(runtime, speaker)
 
+    init {
+        // L-06: publish this manager as the process-wide narration source;
+        // the playback service reads it through sharedNarrationEngine().
+        sharedInstance = this
+    }
+
+    companion object {
+        /**
+         * Process-wide handle on the Activity-owned manager (set in init,
+         * cleared in [shutdown]); the playback service reads the narration
+         * engine through [sharedNarrationEngine]. A single manager exists
+         * per process by construction (MainActivity builds it once in
+         * onCreate).
+         */
+        @Volatile
+        private var sharedInstance: GgufModelManager? = null
+
+        /**
+         * The GGUF-directed narration engine, only while a model is loaded;
+         * null otherwise — so "no model" always degrades to exactly the
+         * WO-004 engine, whichever unload path ran (loadModel /
+         * unloadModel / deleteModel all flip
+         * [GgufModelManager.modelLoaded] via the loader). Read per
+         * sentence by UnifiedLocalNarrationEngine.
+         */
+        fun sharedNarrationEngine(): NarrationEngine? =
+            sharedInstance?.takeIf { it.modelLoaded }?.narrationEngine
+    }
+
     private val _uiState = MutableStateFlow(ModelsUiState())
     val uiState: StateFlow<ModelsUiState> = _uiState.asStateFlow()
 
@@ -340,6 +369,7 @@ class GgufModelManager(
 
     /** Releases the TTS speaker. Call from `onDestroy`. */
     fun shutdown() {
+        if (sharedInstance === this) sharedInstance = null
         speaker.shutdown()
     }
 }
