@@ -47,6 +47,7 @@ import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.SafBookImporter
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
+import com.sovereign.storyweaver.data.WebtoonGenreClassifier
 import com.sovereign.storyweaver.network.InstallUid
 import com.sovereign.storyweaver.network.ProxyClient
 import com.sovereign.storyweaver.network.ProxyEntitlementProvider
@@ -383,6 +384,24 @@ class MainActivity : FragmentActivity() {
                             // copy-A A4: per-book reading mode (Mihon viewerFlags).
                             readerMode = withContext(Dispatchers.IO) {
                                 databases.userStateDatabase.readerSettingsStore.getReadingMode(book.bookId)
+                            }
+                            // REA pass-2 copy (Komikku auto-webtoon, Apache-2.0):
+                            // a comic whose ComicInfo genre classifies as
+                            // webtoon / manhwa / manhua opens in the webtoon
+                            // strip by default — but only when no explicit
+                            // per-book mode is stored yet (DEFAULT), so a
+                            // user's own choice is never overridden. The
+                            // default is persisted, so it sticks on later
+                            // opens. EPUBs carry no ComicInfo genre, so this
+                            // applies to comics only.
+                            if (book.isComic && readerMode == ReadingMode.DEFAULT &&
+                                WebtoonGenreClassifier.isWebtoonType(book.comicGenre)
+                            ) {
+                                readerMode = ReadingMode.WEBTOON
+                                withContext(Dispatchers.IO) {
+                                    databases.userStateDatabase.readerSettingsStore
+                                        .setReadingMode(book.bookId, ReadingMode.WEBTOON)
+                                }
                             }
                             if (book.isComic) {
                                 val loaded = withContext(Dispatchers.IO) {

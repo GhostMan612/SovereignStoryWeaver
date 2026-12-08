@@ -139,3 +139,24 @@ gradle/libs.versions.toml).
   (data/HtmlTextExtractor.kt) stays regex-based by design and does not
   use this dependency. Behaviour change vs the regex parse: OPF text
   values are now entity-decoded ("A &amp; B" reads as "A & B").
+
+---
+
+Komikku (https://github.com/komikku-app/komikku), Apache License,
+Version 2.0 (LICENSE verified live 8 Dec 2026; master, Mihon fork).
+
+- REA pass-2 copy (auto-webtoon detection): app/src/main/java/exh/util/
+  MangaType.kt — mangaType(), defaultReaderType(), and the is*Tag
+  matchers — adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/data/WebtoonGenre.kt
+  (WebtoonGenreClassifier) and wired into openBook() in MainActivity.kt.
+  A comic whose ComicInfo genre/tags classify as webtoon / manhwa /
+  manhua opens in the webtoon strip (ReadingMode.WEBTOON) by default,
+  only when no explicit per-book mode is stored yet — a user's own
+  choice is never overridden, and the default is persisted. Komikku's
+  check order is kept verbatim (manga first, then webtoon, comic,
+  manhua, manhwa; blank genre classifies as manga). Dropped: the
+  source-name half of the matchers (Komikku matches network-source
+  names; StoryWeaver is offline/local-only and has no sources) and
+  Komikku's image decoder (behind Mihon's strip decoder, already
+  copied as A1 — never copied, per pass 2).
