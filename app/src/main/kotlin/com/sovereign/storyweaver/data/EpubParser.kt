@@ -1,63 +1,73 @@
+/*
+ * EPUB OPF/container.xml parsing uses jsoup (https://jsoup.org),
+ * MIT License, Copyright © 2009–2026 Jonathan Hedley. See NOTICE for the
+ * full attribution. jsoup is the parser Mihon's EpubReader uses
+ * (gradle/libs.versions.toml pins 1.24.1); REA pass 2 verified the MIT
+ * license live on jhy/jsoup (LICENSE, 8 Dec 2026) and adopted the
+ * dependency for this file only. The XHTML → text path
+ * (data/HtmlTextExtractor.kt) stays regex-based by design.
+ *
+ * Behaviour notes vs the pre-jsoup regex parse (WO-003):
+ * - OPF text values are now entity-decoded by the parser: a title of
+ *   "A &amp; B" reads as "A & B" (the regex returned the raw entity).
+ * - Namespaced metadata (dc:title, dc:creator, dc:language) is read by
+ *   literal tag name in the XML parser; attribute order, quoting, and
+ *   self-closing vs paired <item> forms no longer matter.
+ * - Malformed/missing OPF still falls back to naturally-sorted XHTML
+ *   documents via [parseFallback].
+ */
+
 package com.sovereign.storyweaver.data
 
 import com.sovereign.storyweaver.domain.ReadingProgress
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 
 /**
  * Pure EPUB2/3 parser (WO-003): container.xml → OPF spine → XHTML text.
  * No Android dependencies — callers supply a [ZipFile] (importer streams the
  * SAF source to a temp file first, so no whole-book byte array is held).
- * Regex-based metadata extraction avoids XML-parser quirks across devices;
- * malformed/missing OPF falls back to naturally-sorted XHTML documents.
+ * OPF/container.xml are parsed with jsoup's XML parser; malformed/missing
+ * OPF falls back to naturally-sorted XHTML documents.
  */
 object EpubParser {
 
-    private val ROOTFILE_REGEX = Regex("""full-path\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
-    private val TITLE_REGEX = Regex("""<dc:title[^>]*>([^<]+)</dc:title>""", RegexOption.IGNORE_CASE)
-    private val CREATOR_REGEX = Regex("""<dc:creator[^>]*>([^<]+)</dc:creator>""", RegexOption.IGNORE_CASE)
-    private val ITEM_REGEX = Regex("""<item\s+([^>]*?)/?>""", RegexOption.IGNORE_CASE)
-    private val ITEMREF_REGEX = Regex("""<itemref\s+([^>]*?)/?>""", RegexOption.IGNORE_CASE)
-    private val ATTR_REGEX = Regex("""([\w:-]+)\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
-
-    // m-04: OPF language + reading direction (dc:language, spine page-progression-direction).
-    private val LANGUAGE_REGEX = Regex("""<dc:language[^>]*>([^<]+)</dc:language>""", RegexOption.IGNORE_CASE)
-    private val SPINE_DIRECTION_REGEX = Regex(
-        """<spine[^>]*page-progression-direction\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE
-    )
-
     fun parse(zip: ZipFile): ParsedBook {
         val opfPath = readEntryText(zip, "META-INF/container.xml")
-            ?.let { ROOTFILE_REGEX.find(it)?.groupValues?.get(1) }
+            ?.let { xml(it).getElementsByTag("rootfile").firstOrNull()?.attr("full-path") }
+            ?.takeIf { it.isNotEmpty() }
         if (opfPath != null) {
             runCatching { return parseWithOpf(zip, opfPath) }
         }
         return parseFallback(zip)
     }
 
+    /** Parses [text] as XML (case-sensitive tags, no HTML normalization). */
+    private fun xml(text: String) = Jsoup.parse(text, "", Parser.xmlParser())
+
     private fun parseWithOpf(zip: ZipFile, opfPath: String): ParsedBook {
         val opfText = readEntryText(zip, opfPath)
             ?: throw IllegalArgumentException("OPF entry missing: $opfPath")
-        val title = TITLE_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+        val opf = xml(opfText)
+        val title = opf.getElementsByTag("dc:title").firstOrNull()?.text()?.trim()
             ?.takeIf { it.isNotEmpty() } ?: "Unknown Title"
-        val author = CREATOR_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+        val author = opf.getElementsByTag("dc:creator").firstOrNull()?.text()?.trim()
             ?.takeIf { it.isNotEmpty() } ?: "Unknown"
         val opfDir = opfPath.substringBeforeLast('/', "").let { if (it.isEmpty()) it else "$it/" }
 
         val manifest = mutableMapOf<String, ManifestItem>()
-        ITEM_REGEX.findAll(opfText).forEach { match ->
-            val attrs = ATTR_REGEX.findAll(match.groupValues[1])
-                .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
-            val id = attrs["id"] ?: return@forEach
-            val href = attrs["href"] ?: return@forEach
-            manifest[id] = ManifestItem(href, attrs["media-type"].orEmpty())
+        opf.getElementsByTag("item").forEach { item ->
+            val id = item.attr("id").takeIf { it.isNotEmpty() } ?: return@forEach
+            val href = item.attr("href").takeIf { it.isNotEmpty() } ?: return@forEach
+            manifest[id] = ManifestItem(href, item.attr("media-type"))
         }
 
-        val spineIds = ITEMREF_REGEX.findAll(opfText).mapNotNull { match ->
-            val attrs = ATTR_REGEX.findAll(match.groupValues[1])
-                .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
-            if (attrs["linear"] == "no") null else attrs["idref"]
+        val spineIds = opf.getElementsByTag("itemref").mapNotNull { ref ->
+            if (ref.attr("linear").equals("no", ignoreCase = true)) null
+            else ref.attr("idref").takeIf { it.isNotEmpty() }
         }.toList()
 
         val chapters = mutableListOf<ParsedChapter>()
@@ -73,11 +83,12 @@ object EpubParser {
         // m-04: language = dc:language primary subtag ("ar" from "ar-EG",
         // "en" from "en-US"); anything unparseable falls back to "en".
         // Direction = spine page-progression-direction="rtl" → "RTL".
-        val languageTag = LANGUAGE_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+        val languageTag = opf.getElementsByTag("dc:language").firstOrNull()?.text()?.trim()
             ?.substringBefore('-')?.substringBefore('_')?.lowercase()
             ?.takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
         val readingDirection =
-            if (SPINE_DIRECTION_REGEX.find(opfText)?.groupValues?.get(1)?.trim()
+            if (opf.getElementsByTag("spine").firstOrNull()
+                    ?.attr("page-progression-direction")?.trim()
                     .equals("rtl", ignoreCase = true)
             ) "RTL" else "LTR"
         return ParsedBook(

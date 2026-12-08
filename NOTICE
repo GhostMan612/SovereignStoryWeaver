@@ -122,3 +122,20 @@ library is BSD-2-Clause (see libarchive COPYING).
   note: hand-rebased onto main's D5/A4 text reader — only the D6 additions
   were applied; the branch's pre-D1 ReaderScreen (no tap zones, no theme,
   no mode selector) was not replayed.
+
+---
+
+jsoup (https://jsoup.org), MIT License, Copyright © 2009–2026 Jonathan Hedley
+(https://github.com/jhy/jsoup, LICENSE verified live 8 Dec 2026;
+release 1.24.1, 3 Nov 2026 — the version Mihon main pins in
+gradle/libs.versions.toml).
+
+- REA pass-2 copy: OPF/container.xml parsing in
+  app/src/main/kotlin/com/sovereign/storyweaver/data/EpubParser.kt now
+  uses jsoup's XML parser (Jsoup.parse with Parser.xmlParser) instead of
+  the WO-003 regexes, the same parser Mihon's EpubReader uses. The
+  dependency is declared in app/build.gradle.kts as
+  org.jsoup:jsoup:1.24.1. The XHTML → text path
+  (data/HtmlTextExtractor.kt) stays regex-based by design and does not
+  use this dependency. Behaviour change vs the regex parse: OPF text
+  values are now entity-decoded ("A &amp; B" reads as "A & B").

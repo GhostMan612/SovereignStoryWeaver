@@ -122,6 +122,14 @@ dependencies {
     implementation("me.zhanghai.android.libarchive:library:1.1.6")
     // WO-005 line (merged): SharedGgufDownloader uses SAF DocumentFile APIs.
     implementation("androidx.documentfile:documentfile:1.0.1")
+    // REA pass-2 copy (jsoup, MIT — see NOTICE): EPUB OPF/container.xml
+    // parsing in data/EpubParser.kt. jsoup is the parser Mihon's EpubReader
+    // uses; version 1.24.1 is the one Mihon main pins in
+    // gradle/libs.versions.toml (verified live 8 Dec 2026). Pure JVM
+    // library — no native libs, ELF gate unaffected. The XHTML → text
+    // path (data/HtmlTextExtractor.kt) stays regex-based by design and
+    // does not use this dependency.
+    implementation("org.jsoup:jsoup:1.24.1")
     // WO-007: on-device speech-bubble OCR (ML Kit bundled models; runtime in
     // Play services — AAR itself ships no native libs, ELF gate unaffected).
     implementation("com.google.mlkit:text-recognition:16.0.1")
