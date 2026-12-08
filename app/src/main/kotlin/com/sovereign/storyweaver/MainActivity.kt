@@ -187,7 +187,7 @@ class MainActivity : FragmentActivity() {
             }
         )
         speechCapturer = SpeechCapturer(applicationContext)
-        ocrPipeline = ComicOcrPipeline(pageStore, databases.bookContentDatabase)
+        ocrPipeline = ComicOcrPipeline(pageStore, databases.bookContentDatabase, databases.layoutStore)
         // GGUF hosting: construct the model manager once per process. The
         // Models screen (hosted below) is its UI; the picker bridges the
         // stored GGUF folder pref into the grant store through it.

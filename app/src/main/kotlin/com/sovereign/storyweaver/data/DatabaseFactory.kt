@@ -29,6 +29,8 @@ class StoryWeaverDatabases(context: Context) {
     val bookContentDatabase: BookContentDatabase by lazy {
         BookContentDatabase(bookContentExecutor, bookContentStatements)
     }
+    /** Copy-C C1 round 3: bubble-index sidecar store over book_content.db. */
+    val layoutStore: ComicLayoutStore by lazy { ComicLayoutStore(bookContentExecutor) }
     val userStateDatabase: UserStateDatabase by lazy {
         UserStateDatabase(userStateExecutor, userStateStatements)
     }

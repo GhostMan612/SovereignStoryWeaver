@@ -10,8 +10,10 @@ package com.sovereign.storyweaver.data
  *
  * The zoom math, the session state machine, and the sidecar store below are
  * StoryWeaver's own code, written from that spec. Detection itself lives in
- * [PanelDetector] (v1 heuristic) with the v2 GGUF/vision detector spec'd in
- * docs/rea-copy-c/C1-panel-zoom.md — NOT built here.
+ * [PanelDetector] (v1 grid heuristic) and [BubbleOcrIndexer] (v1 OCR-block
+ * clustering — the production producer, wired to the WO-007 pipeline),
+ * with the v2 GGUF/vision detector spec'd in docs/rea-copy-c/C1-panel-zoom.md
+ * — NOT built here.
  *
  * Spoiler rule for bubble OCR text: text indexed from a bubble carries its
  * page/bubble position and is never surfaced from bubbles the reader has
@@ -108,6 +110,30 @@ class BubbleZoomSession(
     /** Exit the zoom back to the full page. */
     fun exit() {
         currentIndex = -1
+    }
+
+    /**
+     * Play Books double-tap mechanism (round 3): the tap point, in
+     * normalized page coordinates, hit-tests the stored bubble rects by
+     * rectangle containment. Returns the first bubble in reading order
+     * containing the point, or null when the tap lands on no bubble (the
+     * caller falls back to a plain zoom / page tap). The Compose
+     * double-tap gesture that calls this is laptop-only; this function is
+     * the pure, JVM-tested half.
+     */
+    fun hitTest(x: Float, y: Float): BubbleRect? =
+        bubbles.firstOrNull { it.rect.contains(x, y) }
+
+    /**
+     * Enter the zoom directly on [bubble] (the double-tap path: hit-test,
+     * then zoom to the hit bubble). Returns false and changes nothing when
+     * the bubble is not in this session.
+     */
+    fun zoomTo(bubble: BubbleRect): Boolean {
+        val idx = bubbles.indexOf(bubble)
+        if (idx < 0) return false
+        currentIndex = idx
+        return true
     }
 
     companion object {
@@ -250,4 +276,34 @@ class ComicLayoutStore(private val sql: SqlExecutor) {
         ).map { row ->
             BubbleOcrText(bookId, row.intAt("page_idx"), row.intAt("bubble_order"), row.stringAt("ocr_text"))
         }
+
+    /**
+     * Per-page bubble-index version stamp (round 3 — the Play Books
+     * panelization-version concept: region data is versioned with the
+     * content so a detector upgrade invalidates stale regions). The stamp
+     * is per page because indexing runs lazily per page; the pipeline
+     * re-indexes a page whose stored version differs from
+     * [BubbleOcrIndexer.BUBBLE_INDEX_VERSION]. A page with no bubbles at
+     * all still gets a stamp, so "indexed, none found" is distinguishable
+     * from "never indexed".
+     */
+    fun putBubbleIndexVersion(bookId: String, pageIdx: Int, version: String, indexedAtEpochMs: Long = System.currentTimeMillis()) {
+        sql.execute(
+            """
+            INSERT INTO bubble_index_versions (book_id, page_idx, detector_version, indexed_at_epoch_ms)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(book_id, page_idx) DO UPDATE SET
+                detector_version = excluded.detector_version,
+                indexed_at_epoch_ms = excluded.indexed_at_epoch_ms
+            """.trimIndent(),
+            listOf(bookId, pageIdx, version, indexedAtEpochMs)
+        )
+    }
+
+    /** Stored bubble-index version for one page, or null when never indexed. */
+    fun bubbleIndexVersion(bookId: String, pageIdx: Int): String? =
+        sql.query(
+            "SELECT detector_version FROM bubble_index_versions WHERE book_id = ? AND page_idx = ?",
+            listOf(bookId, pageIdx)
+        ).firstOrNull()?.stringAt("detector_version")
 }

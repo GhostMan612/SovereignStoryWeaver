@@ -7,8 +7,13 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.sovereign.storyweaver.data.BookContentDatabase
+import com.sovereign.storyweaver.data.BubbleOcrIndexer
+import com.sovereign.storyweaver.data.ComicLayoutStore
+import com.sovereign.storyweaver.data.DetectedPanel
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ImageDownsampling
+import com.sovereign.storyweaver.data.NormalizedRect
+import com.sovereign.storyweaver.data.OcrBlock
 import com.sovereign.storyweaver.domain.ReadingDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -27,7 +32,14 @@ import kotlin.math.roundToInt
  */
 class ComicOcrPipeline(
     private val pageStore: FileComicPageStore,
-    private val bookDb: BookContentDatabase
+    private val bookDb: BookContentDatabase,
+    /**
+     * Copy-C C1 round 3: bubble-index sidecar store. Null keeps the
+     * pre-sidecar behaviour (panels + sentences only); MainActivity passes
+     * `databases.layoutStore`. When present, each processed page also gets
+     * its bubbles indexed (see [processPage]).
+     */
+    private val layoutStore: ComicLayoutStore? = null
 ) {
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -35,7 +47,16 @@ class ComicOcrPipeline(
 
     suspend fun processPage(bookId: String, pageIdx: Int, direction: ReadingDirection): Boolean =
         withContext(Dispatchers.IO) {
-            if (bookDb.isPageSegmented(bookId, pageIdx)) return@withContext false
+            // Copy-C C1 round 3: a segmented page is done only when its
+            // bubble index is at the current version too. A version
+            // mismatch (or a page indexed before the sidecar existed)
+            // re-runs the page: panels + OCR + bubbles, then re-stamps.
+            // With no layout store the guard is exactly the old one.
+            if (bookDb.isPageSegmented(bookId, pageIdx)) {
+                val bubbleStale = layoutStore != null &&
+                    layoutStore.bubbleIndexVersion(bookId, pageIdx) != BubbleOcrIndexer.BUBBLE_INDEX_VERSION
+                if (!bubbleStale) return@withContext false
+            }
             val file = pageStore.pageFile(bookId, pageIdx) ?: return@withContext false
             val ocrBitmap = decodeSampled(file, OCR_TARGET_WIDTH) ?: return@withContext false
             var segmentBitmap: Bitmap? = null
@@ -50,13 +71,43 @@ class ComicOcrPipeline(
                 val text = recognizer
                     .process(InputImage.fromBitmap(ocrBitmap, 0))
                     .await()
-                val specs = buildSpecs(boxes, text.textBlocks.map { block ->
-                    val rect = block.boundingBox
-                    val centerX = if (rect != null) rect.centerX().toFloat() / ocrBitmap.width else 0f
-                    val centerY = if (rect != null) rect.centerY().toFloat() / ocrBitmap.height else 0f
-                    centerX to centerY to block.text
+                // Copy-C C1 round 3: keep the full block rects (not just
+                // centres) so the bubble indexer can cluster them. Blocks
+                // with no usable bounding box are dropped; previously they
+                // fell through as (0,0) centres assigned to panel 0.
+                val ocrBlocks = text.textBlocks.mapNotNull { block ->
+                    val r = block.boundingBox ?: return@mapNotNull null
+                    if (r.width() <= 0 || r.height() <= 0) return@mapNotNull null
+                    OcrBlock(
+                        NormalizedRect(
+                            r.left.toFloat() / ocrBitmap.width,
+                            r.top.toFloat() / ocrBitmap.height,
+                            r.width().toFloat() / ocrBitmap.width,
+                            r.height().toFloat() / ocrBitmap.height
+                        ),
+                        block.text
+                    )
+                }
+                val specs = buildSpecs(boxes, ocrBlocks.map { block ->
+                    (block.rect.centerX to block.rect.centerY) to block.text
                 })
                 bookDb.replaceComicPage(bookId, pageIdx, specs)
+                layoutStore?.let { store ->
+                    val panels = boxes.mapIndexed { index, box ->
+                        DetectedPanel(NormalizedRect(box.x, box.y, box.width, box.height), index)
+                    }
+                    val dialogueBlocks = ocrBlocks.filter { VisualSfxClassifier.classify(it.text) == null }
+                    val indexed = BubbleOcrIndexer.buildBubbles(
+                        panels, dialogueBlocks, direction == ReadingDirection.RTL
+                    )
+                    store.putBubbles(bookId, pageIdx, indexed.map { it.bubble })
+                    indexed.forEach { entry ->
+                        store.putBubbleText(bookId, pageIdx, entry.bubble.readingOrder, entry.text)
+                    }
+                    // Stamped last: a crash before this leaves the page
+                    // un-stamped, so the next prefetch re-indexes it.
+                    store.putBubbleIndexVersion(bookId, pageIdx, BubbleOcrIndexer.BUBBLE_INDEX_VERSION)
+                }
                 true
             } finally {
                 ocrBitmap.recycle()
