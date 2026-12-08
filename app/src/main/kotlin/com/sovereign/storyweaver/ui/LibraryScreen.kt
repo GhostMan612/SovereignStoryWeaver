@@ -44,6 +44,7 @@ fun LibraryScreen(
     onBookClick: (LibraryBook) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenModels: () -> Unit = {},
     filters: LibraryFilterState = LibraryFilterState(),
     badges: LibraryBadgeSettings = LibraryBadgeSettings(),
     onFiltersChange: (LibraryFilterState) -> Unit = {},
@@ -71,6 +72,7 @@ fun LibraryScreen(
                     if (hasCurrentBook) {
                         TextButton(onClick = onBack) { Text("Back") }
                     }
+                    TextButton(onClick = onOpenModels) { Text("Models") }
                     Button(onClick = onImportClick, enabled = !importing) {
                         Text(if (importing) "Importing…" else "Import")
                     }

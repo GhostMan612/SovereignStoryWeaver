@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
@@ -42,6 +43,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.sovereign.storyweaver.audio.MixerGains
 import com.sovereign.storyweaver.audio.PlaybackCoordinator
+import com.sovereign.storyweaver.ai.GgufModelManager
+import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
@@ -75,6 +78,7 @@ import com.sovereign.storyweaver.godot.StoryWeaverGodotFragment
 import com.sovereign.storyweaver.godot.ThermalPolicy
 import com.sovereign.storyweaver.ui.ComicViewport
 import com.sovereign.storyweaver.ui.LibraryScreen
+import com.sovereign.storyweaver.ui.ModelsScreen
 import com.sovereign.storyweaver.ui.ReaderScreen
 import com.sovereign.storyweaver.ui.RoomSettingsSheet
 import com.sovereign.storyweaver.ui.SplashScreen
@@ -104,6 +108,11 @@ class MainActivity : FragmentActivity() {
     private lateinit var safImporter: SafBookImporter
     private lateinit var entitlementProvider: ProxyEntitlementProvider
     private lateinit var qaCoordinator: VoiceQaCoordinator
+    // GGUF hosting (WO-005 wiring): owns the shared model store, the fd
+    // loader, the native runtime and the narration engine; the Models
+    // screen reads its uiState. Constructed once in onCreate, shut down
+    // in onDestroy. Never null after onCreate.
+    private lateinit var ggufModelManager: GgufModelManager
     // M-01: runtime RECORD_AUDIO request for the voice-input path. Registered
     // in onCreate; the result re-enters the voice turn (with speech) or runs
     // it typed-only (denied) — never a silent recognizer attempt.
@@ -178,6 +187,14 @@ class MainActivity : FragmentActivity() {
         )
         speechCapturer = SpeechCapturer(applicationContext)
         ocrPipeline = ComicOcrPipeline(pageStore, databases.bookContentDatabase)
+        // GGUF hosting: construct the model manager once per process. The
+        // Models screen (hosted below) is its UI; the picker bridges the
+        // stored GGUF folder pref into the grant store through it.
+        ggufModelManager = GgufModelManager(
+            applicationContext,
+            totalRamBytes = { totalMemBytes() },
+            freeDataBytes = { freeDataBytes() }
+        )
         // M-01: register the RECORD_AUDIO request before any voice turn can
         // run; the launcher result re-enters the turn (see handleVoiceTurn).
         recordAudioPermissionLauncher = registerForActivityResult(
@@ -207,6 +224,7 @@ class MainActivity : FragmentActivity() {
                     var title by remember { mutableStateOf("SovereignStoryWeaver") }
                     var libraryBooks by remember { mutableStateOf<List<LibraryBook>>(emptyList()) }
                     var showLibrary by remember { mutableStateOf(false) }
+                    var showModels by remember { mutableStateOf(false) }
                     var importing by remember { mutableStateOf(false) }
                     var importStatus by remember { mutableStateOf<String?>(null) }
                     var currentBookId by remember { mutableStateOf<String?>(null) }
@@ -253,6 +271,7 @@ class MainActivity : FragmentActivity() {
                     }
                     val entitlementTier by entitlementProvider.tier.collectAsState()
                     val trialDaysRemaining by entitlementProvider.trialDaysRemaining.collectAsState()
+                    val modelsUiState by ggufModelManager.uiState.collectAsState()
                     var simulatedTrial by remember { mutableStateOf(false) }
                     val godotContainerId = remember { View.generateViewId() }
 
@@ -541,6 +560,23 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                             saveStoragePrefsNow(storagePrefs.copy(ggufFolderUri = uri.toString()))
+                            // Bridge the pick into the grant store: the pref
+                            // alone never reached SharedGgufStore, so the
+                            // Models screen saw no grant. A rejection leaves
+                            // the pref stored but no grant — the user re-picks.
+                            lifecycleScope.launch {
+                                val validation = withContext(Dispatchers.IO) {
+                                    ggufModelManager.adoptPickedFolder(uri)
+                                }
+                                when (validation) {
+                                    is PickedFolderValidation.Valid -> {
+                                        ggufModelManager.refresh()
+                                    }
+                                    is PickedFolderValidation.Rejected -> {
+                                        ggufModelManager.reportError(validation.reason)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -578,6 +614,14 @@ class MainActivity : FragmentActivity() {
                                 RoomPresets.byKey(loaded.prefs.presetKey) ?: RoomPresets.catalog.first()
                             )
                             storagePrefs = loaded.storagePrefs
+                            // Bridge a GGUF folder picked before this wiring
+                            // existed: the pref was stored but never reached
+                            // the grant store. No-op when a grant is stored.
+                            loaded.storagePrefs.ggufFolderUri?.let { pref ->
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    ggufModelManager.bridgePrefFolder(pref)
+                                }
+                            }
                             // First-run flow: show the SAF onboarding step until
                             // both folders are picked. Dismissing it ("Later")
                             // re-prompts on the next launch; it never marks
@@ -612,6 +656,12 @@ class MainActivity : FragmentActivity() {
                             delay(100)
                             splashElapsedMs = SystemClock.uptimeMillis() - splashStartedAtMs
                         }
+                    }
+
+                    // GGUF Models screen: refresh the scan each time it opens
+                    // (grant recovery + folder state are re-checked there).
+                    LaunchedEffect(showModels) {
+                        if (showModels) ggufModelManager.refresh()
                     }
 
                     // Mount the Godot fragment once the container view exists.
@@ -669,6 +719,32 @@ class MainActivity : FragmentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
 
+                            showModels -> ModelsScreen(
+                                state = modelsUiState,
+                                onPickFolderClick = {
+                                    ggufFolderLauncher.launch(canonicalGgufFolderUri())
+                                },
+                                onChangeFolderClick = {
+                                    lifecycleScope.launch { ggufModelManager.changeFolder() }
+                                },
+                                onRescanClick = {
+                                    lifecycleScope.launch { ggufModelManager.rescanAndRebuildIndex() }
+                                },
+                                onLoadModelClick = { info, confirm ->
+                                    lifecycleScope.launch {
+                                        ggufModelManager.loadModel(info) { _, _ -> confirm }
+                                    }
+                                },
+                                onUnloadModelClick = {
+                                    lifecycleScope.launch { ggufModelManager.unloadModel() }
+                                },
+                                onDownloadClick = { entry ->
+                                    lifecycleScope.launch { ggufModelManager.download(entry) }
+                                },
+                                onCancelDownloadClick = { ggufModelManager.cancelDownload() },
+                                onBack = { showModels = false }
+                            )
+
                             showLibrary || currentBookId == null -> LibraryScreen(
                                 books = libraryBooks,
                                 importing = importing,
@@ -676,7 +752,8 @@ class MainActivity : FragmentActivity() {
                                 hasCurrentBook = currentBookId != null,
                                 onImportClick = { importLauncher.launch(SAF_MIME_TYPES) },
                                 onBookClick = { book -> openBook(book) },
-                                onBack = { showLibrary = false }
+                                onBack = { showLibrary = false },
+                                onOpenModels = { showModels = true }
                             )
 
                             isComic -> ComicViewport(
@@ -861,6 +938,10 @@ class MainActivity : FragmentActivity() {
                             ),
                             onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
                             onPickGgufFolder = { ggufFolderLauncher.launch(canonicalGgufFolderUri()) },
+                            onOpenModels = {
+                                showSettings = false
+                                showModels = true
+                            },
                             showDebugTrialToggle = BuildConfig.DEBUG,
                             simulatedTrialActive = simulatedTrial,
                             onSimulatedTrialChange = { simulated ->
@@ -920,6 +1001,11 @@ class MainActivity : FragmentActivity() {
         val info = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(info)
         info.totalMem
+    }.getOrDefault(0L)
+
+    /** Free bytes on the app's internal data partition (model-fit advice). */
+    private fun freeDataBytes(): Long = runCatching {
+        StatFs(filesDir.path).availableBytes
     }.getOrDefault(0L)
 
     private fun ensureGodotFragment(containerId: Int, onReady: () -> Unit): Boolean {
@@ -1096,6 +1182,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        if (::ggufModelManager.isInitialized) ggufModelManager.shutdown()
         persistScope.cancel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val powerManager = getSystemService(PowerManager::class.java)

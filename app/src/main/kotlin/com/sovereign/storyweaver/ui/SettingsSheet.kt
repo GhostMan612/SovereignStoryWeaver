@@ -70,6 +70,7 @@ fun RoomSettingsSheet(
     storageState: StorageOnboardingState = StorageOnboardingState(),
     onPickLibraryFolder: () -> Unit = {},
     onPickGgufFolder: () -> Unit = {},
+    onOpenModels: () -> Unit = {},
     themeProfileKey: String = "day",
     typography: TypographySettings = TypographySettings(),
     footerSettings: FooterSettings = FooterSettings(),
@@ -359,6 +360,7 @@ fun RoomSettingsSheet(
                 onPickLibraryFolder = onPickLibraryFolder,
                 onPickGgufFolder = onPickGgufFolder,
             )
+            TextButton(onClick = onOpenModels) { Text("Models — shared folder, downloads, loaded model") }
 
             HorizontalDivider()
 
