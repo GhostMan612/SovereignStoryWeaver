@@ -812,3 +812,33 @@ Decisions for Glenn: WO-004 number collision (audit flag 1) — the mixer WO thi
 ### Decisions for Glenn
 
 - None for placement. Where the backup lives (SAF user-chosen bundle vs Auto Backup reversal vs proxy-side copy) and whether the `.sbk` format adopts Argon2id-via-dependency or the PBKDF2 floor are work-order calls, not placement decisions.
+
+---
+
+## Android Graphics — Filament, Lottie & Compose Canvas (4-Pack)
+
+- **File:** `docs/handbooks/android_graphics_filament_lottie_compose_canvas_complete_masterbook.pdf` — 785,299 bytes, 9 pages, SHA-256 `111f276cd33daac708d619da8a44a6a9ee016ee0dc422e68cea799759be10532`
+- **Source:** Google Drive folder `coding cheat sheets`, set folder id `1AdGXyrP8UqAqyBb9L2f7F9a2Ht1oVktl`, PDF file id `1O53YCtdMyYUySDDx-gonJQtUbWG2RdOR` (downloaded 8 Dec 2026, md5 `f1c47f14a3e8837b9c23afd7dd28afbc` verified exact against Drive)
+- **Rank:** Placement follow-on to the Codex Brain check-in (8 Dec 2026) — the graphics surface the reader UI does not yet use. Placed 4-pack only — the 10-pack complete box set (same Drive folder, subfolder `10-Pack Masterbook (Complete Box Set)`) is NOT placed.
+
+### Pack map
+
+- Pack 1 — Google Filament & .filamat PBR Materials
+- Pack 2 — Lottie & DotLottie in Jetpack Compose
+- Pack 3 — Jetpack Compose Canvas, DrawScope & AGSL
+- Pack 4 — Visual Android Graphics Gallery & Master Index
+
+### Fit (verified against live main `4e000ec1`)
+
+- Filament is not used anywhere: code search for `Filament` returns 0 hits, and `app/build.gradle.kts` has no Filament dependency. Pack 1 is future-only material for any 3D/PBR surface (the Godot room is the current 3D surface, not Filament).
+- Lottie is not a dependency: code search for `Lottie` returns exactly 1 hit, a mention in `docs/work_orders/WO-009_Splash_Screen.md` — the Layer 3 animated image "waits on (Lottie / Coil / animated WebP)". Pack 2 is the decision input for that WO-009 choice, not a description of shipped code.
+- Pack 3 maps to the existing Compose UI surface: the whole UI is Compose (`compose-bom 2024.12.01`, `material3`), all four screens in `ui/` — but no DrawScope/AGSL code exists yet (code search for `DrawScope` returns 0 hits; the single `Canvas(` hit is in `ui/ReaderScreen.kt`). Pack 3 is the build material for custom Canvas/AGSL work (waveforms, gauges, reader HUDs).
+- Pack 4 is the gallery/index for the set; no code to reconcile against.
+
+### Corrections
+
+- None found in this pass.
+
+### Decisions for Glenn
+
+- None for placement. The WO-009 Layer 3 choice (Lottie vs Coil vs animated WebP) is the open call this book informs — it belongs to WO-009, not to this placement.
