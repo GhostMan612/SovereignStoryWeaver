@@ -17,11 +17,12 @@ truth (persisted, monotonic), narration and Q&A can never reach past
 what was read, and the room reacts to the story without ever leaking
 it. Nothing ships on a claim the gates did not prove.
 
-## Where the product stands (verified live 8 Dec 2026 ~02:20 CST)
+## Where the product stands (verified live 8 Dec 2026 ~14:05 CST, round-3 refresh)
 
-- Main: `9197f33` ("docs(state): place 7 Dec 2026 state snapshot
-  (#53)", merged 8 Dec ~01:51 CST). Zero open PRs, zero open issues
-  (7 Dec snapshot; re-verify before citing — PRs land fast here).
+- Main: `231588a` ("Copy-C C1 round 3: v1 per-book bubble-index
+  sidecar — producer, hit-test, versioning (#71)", merged 8 Dec
+  ~14:05 CST). Prior head `803b86c` (#70, LAME registration).
+  Zero open PRs, zero open issues (verified live 8 Dec ~14:05 CST).
 - **WO-001–WO-009 all landed on main:** WO-001 seed slice, WO-002
   Godot room bridge, WO-003 SAF EPUB/CBZ library + comic viewport,
   WO-004 3-bus mixer + MediaSession, WO-005 shared GGUF store +
@@ -33,8 +34,11 @@ it. Nothing ships on a claim the gates did not prove.
   The 7 Dec snapshot counted 20/20 placed; #55–#58 added OSS
   Licensing v1.2, Offline Backup/Restore, Android Graphics
   4-Pack, and the README refresh.
-- **REA copies: 18/18 merged** (7 Dec snapshot): Mihon Apache-2.0
-  A1–A4 + D1–D6, clean-room B1–B3 + C1–C4. GPL/AGPL/proprietary
+- **REA copies: 18 pass-1 + 5 pass-2-era merged** (round-3
+  closeout): Mihon Apache-2.0 A1–A4 + D1–D6, clean-room B1–B3 +
+  C1–C4, plus jsoup (#60), Komikku auto-webtoon (#62), Komikku
+  vertical chapter navigator (#69), LAME 3.100 registration (#70),
+  and C1 bubble-index sidecar v1 (#71). GPL/AGPL/proprietary
   sources were ideas-only, never copied.
 - **CI is real now.** WO-008 fixed M-08: the single `gates` job in
   `.github/workflows/ci.yml` runs the zero-key secret scan, the
@@ -42,8 +46,9 @@ it. Nothing ships on a claim the gates did not prove.
   (JDK 21, SDK platform 35, NDK 27.2.12479018), the 16 KB ELF +
   Godot pack gate, a zero-dead-assets check, and SQLite-schema +
   JSON-manifest validation. Device (ADB) gates still run manually.
-- **Tests (verified):** 383 JVM tests (`docs/handbooks/README.md`,
-  8 Dec 2026). Proxy pytest 12/12 (7 Dec snapshot).
+- **Tests (verified):** 433 JVM tests (counted live at main
+  `231588a`: 383 `@Test` at `d93db6a` + 50 in 8 new test files).
+  Proxy pytest 12/12 (7 Dec snapshot).
 
 ## Locked decisions
 
@@ -76,25 +81,32 @@ it. Nothing ships on a claim the gates did not prove.
 
 All nine Work Orders are built. What remains is the laptop/device/
 decision-gated remainder (local spec
-`docs/state/specs/reconciliation-local-spec-2026-12-07.md`, on main
-via #53). Nothing here is authorization — each item needs its gate
-or Glenn's call.
+`docs/state/specs/reconciliation-local-spec-2026-12-07.md`, on main,
+refreshed in the round-3 refresh; laptop handoff
+`docs/state/laptop-handoff-2026-12-08.md`). Nothing here is
+authorization — each item needs its gate or Glenn's call.
 
 - **Decisions owed (G-01–G-08):** Qwen3.5-0.8B pin (no URL/hash —
   never guessed); proxy auth M-02; durable entitlement store M-03;
   real TTS upstream + release domain M-04/M-05; CI workflow M-08 —
-  **fixed by WO-008** (JVM + APK gates now in CI); m-03
+  **fixed by WO-008** (JVM + APK gates now in CI), residual:
+  secret scan still excludes `proxy/` (Glenn's browser/laptop
+  step); m-03
   dialogue-voice precondition; m-15 account / Play-licensing
   identity; voice-pack store sibling
   `Documents/.Sovereign_Voices`.
 - **GGUF D9–D14 + D13 lease/refcount deletion guard; D6 2×
   free-space gate; D14 missing-model scan.** Shared-store spec:
   `~/workspace/shared-gguf-store/SPEC.md` (fleet-wide).
-- **Open code items:** D5 theme unwiring at the MainActivity level
-  (picker is a no-op; reader uses Day defaults); TTS unification
-  (WO-004 local TTS vs WO-005 GGUF-directed — route GGUF PCM
-  through Bus 1); m-11 windowed `loadBook`; JVM harness staleness
-  (`run-jvm-tests.sh` MAIN_SRC predates main).
+- **Code done, device proof owed:** D5 theme wiring at the
+  MainActivity level (#64 — picker now wired; Moto G visual check
+  owed); TTS unification (#65 — single local narration path; Moto
+  G narration leg owed); m-11 windowed `loadBook` DB half (#66 —
+  `sentencesWindowed` exists; service/prefetch/director/seek
+  sliding-window + long-book device leg owed); JVM harness
+  staleness (#67 — fixed, don't retire); C1 bubble-index sidecar
+  v1 (#71 — producer + hit-test + versioning on main; Compose
+  gesture + `bubblesByPage` feed owed, L-08).
 - **Laptop/device-only legs:** L-01/L-02, device legs D-L01–D-L03,
   GGUF legs T1/T2/T7 (incl. Moto G fd-load + grant-loss), Moto G +
   B160V cold-start checks, logo design
@@ -107,7 +119,8 @@ or Glenn's call.
   The spec is build instructions, not authorization; Glenn is the
   only merge authority, under the auto-merge order above.
 - **Reconciliation local spec** — `docs/state/specs/
-  reconciliation-local-spec-2026-12-07.md` (on main via #53).
+  reconciliation-local-spec-2026-12-07.md` (on main, refreshed in
+  the round-3 refresh).
   The laptop/device/decision-gated remainder with gates.
 - **Adversarial audit** — `docs/audit/HOSTILE_AUDIT_REPORT.md`
   (7 Dec 2026: 1 blocker / 9 major / 15 minor; most fixed + merged
