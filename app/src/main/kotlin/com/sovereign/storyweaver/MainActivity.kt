@@ -85,6 +85,7 @@ import com.sovereign.storyweaver.ui.SplashScreen
 import com.sovereign.storyweaver.ui.SplashTiming
 import com.sovereign.storyweaver.ui.StorageOnboardingState
 import com.sovereign.storyweaver.ui.StorageOnboardingStep
+import com.sovereign.storyweaver.ui.ThemePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -247,6 +248,10 @@ class MainActivity : FragmentActivity() {
                     var presetKey by remember { mutableStateOf("cozy_hearth") }
                     var showSettings by remember { mutableStateOf(false) }
                     var storagePrefs by remember { mutableStateOf(UserStateRepository.StoragePrefs()) }
+                    // D5 theme wiring (L-05): reader theme profiles live in
+                    // user_state.db preference rows via ThemePrefs; the
+                    // settings sheet edits them, the reader consumes them.
+                    var themePrefs by remember { mutableStateOf(ThemePrefs()) }
                     var showStorageOnboarding by remember { mutableStateOf(false) }
                     var companionLabel by remember { mutableStateOf(CompanionVisualState.IDLE.name) }
                     var mixerGains by remember { mutableStateOf(MixerGains()) }
@@ -533,6 +538,18 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
+                    // D5 theme wiring: persist the theme prefs as preference
+                    // rows (ThemePrefs.encode); decode is tolerant — missing
+                    // or malformed rows read as defaults.
+                    fun saveThemePrefsNow(prefs: ThemePrefs) {
+                        themePrefs = prefs
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            prefs.encode().forEach { (key, value) ->
+                                databases.userStateDatabase.setPreference(key, value)
+                            }
+                        }
+                    }
+
                     val libraryFolderLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.OpenDocumentTree()
                     ) { uri ->
@@ -590,8 +607,11 @@ class MainActivity : FragmentActivity() {
                                 val prefs = databases.userStateRepository.loadRoomPrefs()
                                 val audioPrefs = databases.userStateRepository.loadAudioPrefs()
                                 val storage = databases.userStateRepository.loadStoragePrefs()
+                                val themeValues = ThemePrefs.KEYS.associateWith {
+                                    databases.userStateDatabase.preference(it)
+                                }
                                 val manifestErrors = validateRoomManifest()
-                                Loaded(seedId, prefs, manifestErrors, audioPrefs, storage)
+                                Loaded(seedId, prefs, manifestErrors, audioPrefs, storage, ThemePrefs.decode(themeValues))
                             }
                             if (loaded.manifestErrors.isNotEmpty()) {
                                 Log.w(TAG, "Room manifest validation: ${loaded.manifestErrors}")
@@ -614,6 +634,7 @@ class MainActivity : FragmentActivity() {
                                 RoomPresets.byKey(loaded.prefs.presetKey) ?: RoomPresets.catalog.first()
                             )
                             storagePrefs = loaded.storagePrefs
+                            themePrefs = loaded.themePrefs
                             // Bridge a GGUF folder picked before this wiring
                             // existed: the pref was stored but never reached
                             // the grant store. No-op when a grant is stored.
@@ -866,7 +887,10 @@ class MainActivity : FragmentActivity() {
                                 onVoiceTurn = { handleVoiceTurn() },
                                 onOpenLibrary = { showLibrary = true },
                                 readingMode = readerMode,
-                                onReadingModeChange = { mode -> onReaderModeChange(mode) }
+                                onReadingModeChange = { mode -> onReaderModeChange(mode) },
+                                themeProfile = themePrefs.profile,
+                                typography = themePrefs.typography,
+                                footerSettings = themePrefs.footerSettings
                             )
                         }
 
@@ -938,6 +962,18 @@ class MainActivity : FragmentActivity() {
                             ),
                             onPickLibraryFolder = { libraryFolderLauncher.launch(null) },
                             onPickGgufFolder = { ggufFolderLauncher.launch(canonicalGgufFolderUri()) },
+                            themeProfileKey = themePrefs.profileKey,
+                            typography = themePrefs.typography,
+                            footerSettings = themePrefs.footerSettings,
+                            onThemeProfileSelected = { profile ->
+                                saveThemePrefsNow(themePrefs.copy(profileKey = profile.key))
+                            },
+                            onTypographyChange = { typo ->
+                                saveThemePrefsNow(themePrefs.copy(typography = typo))
+                            },
+                            onFooterSettingsChange = { footer ->
+                                saveThemePrefsNow(themePrefs.copy(footerSettings = footer))
+                            },
                             onOpenModels = {
                                 showSettings = false
                                 showModels = true
@@ -1197,7 +1233,8 @@ class MainActivity : FragmentActivity() {
         val prefs: UserStateRepository.RoomPrefs,
         val manifestErrors: List<String>,
         val audioPrefs: UserStateRepository.AudioPrefs,
-        val storagePrefs: UserStateRepository.StoragePrefs
+        val storagePrefs: UserStateRepository.StoragePrefs,
+        val themePrefs: ThemePrefs
     )
 
     private data class LoadedComic(
