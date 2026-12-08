@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- WO-009 splash, Layer 2: Android 12+ system splash, theme-driven.
+         Mirrors HuntingDog P6 values-v31/themes.xml exactly, minus the
+         animated icon: no logo drawable exists in this repo yet, so
+         windowSplashScreenAnimatedIcon is deliberately absent (the system
+         falls back to the launcher icon) until the logo design task lands —
+         see docs/splash/LOGO_DESIGN_SPEC.md. Do not invent a drawable to
+         fill this slot.
+         No installSplashScreen() call and no androidx core-splashscreen
+         dependency: the live HuntingDog template has neither, and the
+         system splash shows from these theme attributes alone on API 31+.
+         A keep-on-screen condition is a follow-up, not part of this PR. -->
+    <style name="Theme.StoryWeaver" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_background</item>
+    </style>
+</resources>
