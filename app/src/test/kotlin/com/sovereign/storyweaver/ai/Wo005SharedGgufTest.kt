@@ -3,7 +3,7 @@ package com.sovereign.storyweaver.ai
 import com.sovereign.storyweaver.domain.DeliveryStyle
 import com.sovereign.storyweaver.domain.DirectedSentence
 import com.sovereign.storyweaver.domain.VoiceEvent
-import com.sovereign.storyweaver.audio.PcmAudioPlayer
+import com.sovereign.storyweaver.audio.Pcm16
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -546,7 +546,7 @@ class Wo005SharedGgufTest {
         assertEquals(8000, audio.sampleRateHz)
         assertEquals(1, audio.channels)
         assertEquals(4, audio.pcm.size)
-        assertEquals(0.5f, PcmAudioPlayer.computeRms(audio.pcm), 0.001f)
+        assertEquals(0.5f, Pcm16.computeRms(audio.pcm), 0.001f)
     }
 
     @Test
@@ -565,10 +565,10 @@ class Wo005SharedGgufTest {
 
     @Test
     fun rmsIsZeroForSilenceAndNearOneForFullScale() {
-        assertEquals(0f, PcmAudioPlayer.computeRms(ByteArray(8)), 0f)
+        assertEquals(0f, Pcm16.computeRms(ByteArray(8)), 0f)
         val fullScale = ByteArray(8) { if (it % 2 == 0) 0xFF.toByte() else 0x7F.toByte() }
-        assertTrue(PcmAudioPlayer.computeRms(fullScale) > 0.99f)
-        assertEquals(0f, PcmAudioPlayer.computeRms(ByteArray(0)), 0f)
+        assertTrue(Pcm16.computeRms(fullScale) > 0.99f)
+        assertEquals(0f, Pcm16.computeRms(ByteArray(0)), 0f)
     }
 
     // ---------- Narration direction + degradation ----------

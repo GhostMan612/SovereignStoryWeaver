@@ -251,6 +251,25 @@ class ComicLayoutStore(private val sql: SqlExecutor) {
             }
         }
 
+    /**
+     * L-08 wiring: every indexed bubble of [bookId], grouped by page in
+     * reading order (one query instead of a per-page round trip). Pages with
+     * no bubbles are absent from the map; the caller feeds it straight into
+     * `ComicViewport(bubblesByPage = ...)`.
+     */
+    fun bubblesForBook(bookId: String): Map<Int, List<BubbleRect>> =
+        sql.query(
+            """
+            SELECT page_idx, bubble_order, rect_norm_json, source FROM comic_bubbles
+            WHERE book_id = ? ORDER BY page_idx ASC, bubble_order ASC
+            """.trimIndent(),
+            listOf(bookId)
+        ).mapNotNull { row ->
+            NormalizedRect.fromJsonArray(row.stringAt("rect_norm_json"))?.let { rect ->
+                row.intAt("page_idx") to BubbleRect(rect, row.intAt("bubble_order"), row.stringAt("source"))
+            }
+        }.groupBy({ it.first }, { it.second })
+
     /** Store OCR text for one bubble (position-anchored; see [BubbleOcrText]). */
     fun putBubbleText(bookId: String, pageIdx: Int, bubbleOrder: Int, text: String) {
         sql.execute(

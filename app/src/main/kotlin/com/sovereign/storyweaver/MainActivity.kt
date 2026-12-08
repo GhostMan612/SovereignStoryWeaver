@@ -46,6 +46,7 @@ import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.ai.GgufModelManager
 import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
+import com.sovereign.storyweaver.data.BubbleRect
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
 import com.sovereign.storyweaver.data.SafBookImporter
@@ -238,6 +239,9 @@ class MainActivity : FragmentActivity() {
                     var openedComic by remember { mutableStateOf<LibraryBook?>(null) }
                     var comicPanels by remember { mutableStateOf<List<BookContentDatabase.ComicPanel>>(emptyList()) }
                     var comicSentences by remember { mutableStateOf<List<CanonicalSentence>>(emptyList()) }
+                    // L-08: per-page bubble rects from the persisted sidecar,
+                    // fed into ComicViewport's bubble zoom/hit-test.
+                    var comicBubbles by remember { mutableStateOf<Map<Int, List<BubbleRect>>>(emptyMap()) }
                     var guidedMode by remember { mutableStateOf(false) }
                     var readingDirection by remember { mutableStateOf(ReadingDirection.LTR) }
     // copy-A A4: per-book reading mode (Mihon viewerFlags).
@@ -387,12 +391,16 @@ class MainActivity : FragmentActivity() {
                             try {
                                 ocrPipeline.processAhead(bookId, fromPage, totalPages, direction)
                                 val refreshed = withContext(Dispatchers.IO) {
-                                    databases.bookContentDatabase.comicPanels(bookId) to
-                                        databases.bookContentRepository.sentences(bookId)
+                                    Triple(
+                                        databases.bookContentDatabase.comicPanels(bookId),
+                                        databases.bookContentRepository.sentences(bookId),
+                                        databases.layoutStore.bubblesForBook(bookId)
+                                    )
                                 }
                                 if (currentBookId == bookId) {
                                     comicPanels = refreshed.first
                                     comicSentences = refreshed.second
+                                    comicBubbles = refreshed.third
                                 }
                             } finally {
                                 comicPrefetchRunning = false
@@ -439,11 +447,13 @@ class MainActivity : FragmentActivity() {
                                     val dir = if (databases.userStateDatabase.preference(
                                             "comic_dir:${book.bookId}"
                                         ) == "RTL") ReadingDirection.RTL else ReadingDirection.LTR
-                                    LoadedComic(pages, progress, panels, sents, guided, dir)
+                                    val bubbles = databases.layoutStore.bubblesForBook(book.bookId)
+                                    LoadedComic(pages, progress, panels, sents, bubbles, guided, dir)
                                 }
                                 comicPages = loaded.pages
                                 comicPanels = loaded.panels
                                 comicSentences = loaded.sentences
+                                comicBubbles = loaded.bubbles
                                 guidedMode = loaded.guided
                                 readingDirection = loaded.direction
                                 // Progress may be legacy pageIdx (full-page taps) or
@@ -801,6 +811,7 @@ class MainActivity : FragmentActivity() {
                                 guidedMode = guidedMode,
                                 readingDirection = readingDirection,
                                 panels = comicPanels,
+                                bubblesByPage = comicBubbles,
                                 playingPanelIndex = playingPanelIndex,
                                 isPlaying = playbackUi.isPlaying && playbackUi.bookId == currentBookId,
                                 onPlayPause = { onPlayPauseClicked() },
@@ -1242,6 +1253,7 @@ class MainActivity : FragmentActivity() {
         val progress: ReadingProgress?,
         val panels: List<BookContentDatabase.ComicPanel>,
         val sentences: List<CanonicalSentence>,
+        val bubbles: Map<Int, List<BubbleRect>>,
         val guided: Boolean,
         val direction: ReadingDirection
     )

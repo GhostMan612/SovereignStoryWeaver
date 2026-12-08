@@ -38,6 +38,14 @@ class BookContentRepository(
     suspend fun sentencesWindowed(bookId: String, offset: Int, limit: Int): List<CanonicalSentence> =
         withContext(Dispatchers.IO) { bookContentDb.sentencesWindowed(bookId, offset, limit) }
 
+    /** m-11: sentence count without loading the book (windowed size). */
+    suspend fun sentenceCount(bookId: String): Int =
+        withContext(Dispatchers.IO) { bookContentDb.sentenceCount(bookId) }
+
+    /** m-11: list index of the first sentence at/after [globalOrder]. */
+    suspend fun sentenceIndexAtOrAfterOrder(bookId: String, globalOrder: Int): Int =
+        withContext(Dispatchers.IO) { bookContentDb.sentenceIndexAtOrAfterOrder(bookId, globalOrder) }
+
     suspend fun chapters(bookId: String): List<ChapterRange> =
         withContext(Dispatchers.IO) { bookContentDb.chapters(bookId) }
 

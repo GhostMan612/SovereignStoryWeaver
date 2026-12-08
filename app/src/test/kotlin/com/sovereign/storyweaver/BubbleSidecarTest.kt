@@ -206,6 +206,29 @@ class BubbleSidecarTest {
     }
 
     @Test
+    fun bubblesForBookGroupsPagesInReadingOrder() {
+        store.putBubbles(
+            "book1", 0,
+            listOf(
+                BubbleRect(NormalizedRect(0.1f, 0.1f, 0.2f, 0.1f), 0),
+                BubbleRect(NormalizedRect(0.1f, 0.4f, 0.2f, 0.1f), 1)
+            )
+        )
+        store.putBubbles("book1", 1, emptyList())
+        store.putBubbles(
+            "book1", 2,
+            listOf(BubbleRect(NormalizedRect(0.5f, 0.5f, 0.3f, 0.2f), 0))
+        )
+        val byPage = store.bubblesForBook("book1")
+        // Pages with no bubbles are absent; grouped rows keep bubble order.
+        assertEquals(setOf(0, 2), byPage.keys)
+        assertEquals(listOf(0, 1), byPage.getValue(0).map { it.readingOrder })
+        assertEquals(1, byPage.getValue(2).size)
+        // And the per-page query agrees with the batched one.
+        assertEquals(store.bubblesForPage("book1", 0), byPage.getValue(0))
+    }
+
+    @Test
     fun indexedPageWithNoBubblesStillStamps() {
         val panels = listOf(panel(0f, 0f, 1f, 1f, 0))
         val built = BubbleOcrIndexer.buildBubbles(panels, emptyList())

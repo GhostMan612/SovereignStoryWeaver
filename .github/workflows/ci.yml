@@ -14,7 +14,7 @@ jobs:
 
       - name: Zero-Key APK Secret Scan
         run: |
-          if grep -rnE "sk-[A-Za-z0-9]{20,}|xi-api-key|AIza[0-9A-Za-z\-_]{35}" app/ godot_room/; then
+          if grep -rnE "sk-[A-Za-z0-9]{20,}|xi-api-key|AIza[0-9A-Za-z\-_]{35}" app/ godot_room/ proxy/; then
             echo "ERROR: Hardcoded API key detected in client source!"
             exit 1
           fi

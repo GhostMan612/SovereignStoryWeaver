@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Sample-accurate PCM16 LE conversion + linear resampling (pure, WO-004). */
 object Pcm16 {
@@ -47,6 +48,27 @@ object Pcm16 {
 
     fun durationMs(sampleCount: Int, sampleRate: Int): Long =
         if (sampleRate <= 0) 0 else sampleCount * 1000L / sampleRate
+
+    /**
+     * RMS amplitude 0..1 of 16-bit little-endian [pcm] (0 for empty input).
+     * Moved here from the superseded PcmAudioPlayer (WO-008 dead-code pass):
+     * the 3-bus mixer plays audio, this is the pure room-bridge amplitude math.
+     */
+    fun computeRms(pcm: ByteArray): Float {
+        if (pcm.size < 2) return 0f
+        var sumSquares = 0.0
+        var samples = 0
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val sample = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
+            val normalized = sample / 32768.0
+            sumSquares += normalized * normalized
+            samples++
+            i += 2
+        }
+        if (samples == 0) return 0f
+        return sqrt(sumSquares / samples).toFloat().coerceIn(0f, 1f)
+    }
 }
 
 /**

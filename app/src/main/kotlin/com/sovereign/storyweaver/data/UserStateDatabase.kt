@@ -292,6 +292,35 @@ class UserStateDatabase(
         )
     }
 
+    /**
+     * m-03: user-configured per-character voice overrides for [bookId]
+     * (character_key -> voice_profile_id). Empty when the user set none;
+     * resolution falls back to the narrator (see `CastVoices`).
+     */
+    fun castOverrides(bookId: String): Map<String, String> =
+        sql.query(
+            "SELECT character_key, voice_profile_id FROM book_cast_overrides WHERE book_id = ?",
+            listOf(bookId)
+        ).associate { row -> row.stringAt("character_key") to row.stringAt("voice_profile_id") }
+
+    fun setCastOverride(bookId: String, characterKey: String, voiceProfileId: String) {
+        sql.execute(
+            """
+            INSERT INTO book_cast_overrides (book_id, character_key, voice_profile_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(book_id, character_key) DO UPDATE SET voice_profile_id = excluded.voice_profile_id
+            """.trimIndent(),
+            listOf(bookId, characterKey, voiceProfileId)
+        )
+    }
+
+    fun clearCastOverride(bookId: String, characterKey: String) {
+        sql.execute(
+            "DELETE FROM book_cast_overrides WHERE book_id = ? AND character_key = ?",
+            listOf(bookId, characterKey)
+        )
+    }
+
     /** WO-003 library: progress for every book (merged into LibraryBook rows by callers). */
     fun allProgress(): List<ReadingProgress> =
         sql.query(

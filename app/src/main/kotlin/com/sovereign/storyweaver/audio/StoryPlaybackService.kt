@@ -86,9 +86,25 @@ class StoryPlaybackService : MediaSessionService() {
     private var bookId: String? = null
     private var bookTitle: String = ""
     private var bookAuthor: String = ""
+    // m-11: bounded windowed views, not the whole book.
     private var sentences: List<CanonicalSentence> = emptyList()
     private var cues: List<DirectedSentence> = emptyList()
-    private val durationsMs = mutableListOf<Long>()
+    private var durationIndex: DurationIndex? = null
+
+    @Volatile
+    private var currentSentence: CanonicalSentence? = null
+
+    /** Duration of the sentence at [currentIndex] (actual when rendered). */
+    @Volatile
+    private var currentDurationMs = 0L
+
+    /** Estimated ms of all sentences before [trackedIndex] (O(1) position math). */
+    @Volatile
+    private var playedMsBeforeCurrent = 0L
+    private var trackedIndex = 0
+
+    @Volatile
+    private var totalDurationMsCache = 0L
 
     @Volatile
     private var currentIndex = 0
@@ -241,8 +257,18 @@ class StoryPlaybackService : MediaSessionService() {
             }
             ACTION_SEEK_ORDER -> {
                 val order = intent.getIntExtra(EXTRA_START_ORDER, 0)
-                val idx = sentences.indexOfFirst { it.globalOrder >= order }
-                if (idx >= 0) seekToIndex(idx, autoplay = PlaybackCoordinator.state.value.isPlaying)
+                val id = bookId
+                if (id != null) {
+                    scope.launch {
+                        // m-11: resolve the index in SQL (COUNT before order),
+                        // never by scanning the whole book in memory.
+                        val idx = databases.bookContentRepository
+                            .sentenceIndexAtOrAfterOrder(id, order)
+                        if (idx < sentences.size) {
+                            seekToIndex(idx, autoplay = PlaybackCoordinator.state.value.isPlaying)
+                        }
+                    }
+                }
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -271,44 +297,89 @@ class StoryPlaybackService : MediaSessionService() {
     // ------------------------------------------------------------------
 
     private suspend fun loadBook(id: String, startOrder: Int, autoplay: Boolean) {
+        // m-11: the book is never materialized. Only a bounded window around
+        // the playback index is resident (WindowedSentenceList), cues are
+        // built on demand into a bounded LRU, and durations are estimated into
+        // a bounded LRU. The media session's total duration is one Long,
+        // scanned lazily off the main thread.
         val loaded = withContext(Dispatchers.IO) {
-            val sents = databases.bookContentRepository.sentences(id)
+            val total = databases.bookContentRepository.sentenceCount(id)
+            val window = WindowedSentenceList(total) { offset, limit ->
+                databases.bookContentDatabase.sentencesWindowed(id, offset, limit)
+            }
+            val startIndex = databases.bookContentRepository
+                .sentenceIndexAtOrAfterOrder(id, startOrder)
+                .let { if (total > 0 && it >= total) 0 else it }
+            val castOverrides = databases.userStateDatabase.castOverrides(id)
             val title = databases.bookContentRepository.title(id)
             val author = databases.bookContentRepository.libraryBooks()
                 .firstOrNull { it.bookId == id }?.author.orEmpty()
-            Triple(sents, title, author)
+            LoadedBook(window, castOverrides, startIndex, title, author)
         }
-        if (loaded.first.isEmpty()) {
+        if (loaded.window.size == 0) {
             Log.w(TAG, "No sentences for book $id (comic or empty?)")
             return
         }
         bookId = id
-        bookTitle = loaded.second
-        bookAuthor = loaded.third
-        sentences = loaded.first
-        cues = sentences.map { sentence ->
-            DirectedSentence(
-                sentenceId = sentence.sentenceId,
-                speakerKey = sentence.speakerKey,
-                voiceProfileId = NARRATOR_VOICE_PROFILE_ID,
-                text = sentence.text,
-                style = sentence.styleHint,
-                paceMultiplier = 1.0f
-            )
+        bookTitle = loaded.title
+        bookAuthor = loaded.author
+        sentences = loaded.window
+        // m-03: resolve the voice per sentence from the user's cast
+        // overrides, narrator as default (resolution point: CastVoices).
+        cues = WindowedCueList(sentences) { sentence ->
+            CastVoices.voiceFor(sentence.speakerKey, loaded.castOverrides)
         }
-        synchronized(durationsMs) {
-            durationsMs.clear()
-            cues.forEach { cue -> durationsMs += estimateDurationMs(cue) }
+        durationIndex = DurationIndex(sentences)
+        totalDurationMsCache = 0L
+        trackedIndex = loaded.startIndex
+        playedMsBeforeCurrent = 0L
+        currentIndex = loaded.startIndex
+        currentSentence = sentences[loaded.startIndex]
+        currentDurationMs = durationAt(loaded.startIndex)
+        val scanned = durationIndex
+        scope.launch {
+            val total = scanned?.totalMs() ?: 0L
+            // A newer loadBook may have replaced the index while scanning;
+            // never publish a stale book's total.
+            if (durationIndex === scanned) {
+                totalDurationMsCache = total
+                player.refreshState()
+            }
         }
-        val startIndex = sentences.indexOfFirst { it.globalOrder >= startOrder }
-            .takeIf { it >= 0 } ?: 0
         runCatching { entitlementProvider.refreshEntitlement() }
         if (autoplay) {
-            startPlaybackFrom(startIndex)
+            startPlaybackFrom(loaded.startIndex)
         } else {
-            currentIndex = startIndex
             publishState()
             player.refreshState()
+        }
+    }
+
+    /** m-11: what loadBook needs from the windowed book, loaded in one IO hop. */
+    private data class LoadedBook(
+        val window: WindowedSentenceList,
+        val castOverrides: Map<String, String>,
+        val startIndex: Int,
+        val title: String,
+        val author: String
+    )
+
+    private fun durationAt(index: Int): Long = durationIndex?.durationAt(index) ?: 0L
+
+    /**
+     * m-11: estimated ms before [target]. Local moves (next/prev, sequential
+     * playback) only touch the bounded duration cache; a far jump falls back
+     * to one windowed scan.
+     */
+    private fun positionBefore(target: Int): Long {
+        val from = trackedIndex
+        return when {
+            target == from -> playedMsBeforeCurrent
+            target > from && target - from <= WINDOW_JUMP ->
+                playedMsBeforeCurrent + (from until target).sumOf { durationAt(it) }
+            target < from && from - target <= WINDOW_JUMP ->
+                playedMsBeforeCurrent - (target until from).sumOf { durationAt(it) }
+            else -> durationIndex?.cumulativeBefore(target) ?: 0L
         }
     }
 
@@ -364,7 +435,7 @@ class StoryPlaybackService : MediaSessionService() {
             while (currentIndex in cues.indices) {
                 val item = prefetchQueue.next()
                 currentIndex = item.index
-                synchronized(durationsMs) { durationsMs[item.index] = item.durationMs }
+                durationIndex?.putActual(item.index, item.durationMs)
                 onSentenceStarted(item)
                 val sfxTag = item.cue.speakerKey
                     .removePrefix("sfx:")
@@ -388,7 +459,11 @@ class StoryPlaybackService : MediaSessionService() {
     }
 
     private suspend fun onSentenceStarted(item: PrefetchedSentence) {
+        playedMsBeforeCurrent = positionBefore(item.index)
+        trackedIndex = item.index
         val sentence = sentences[item.index]
+        currentSentence = sentence
+        currentDurationMs = item.durationMs
         sentenceStartedAtElapsedMs = SystemClock.elapsedRealtime()
         PlaybackCoordinator.publishState(
             PlaybackCoordinator.UiState(
@@ -443,8 +518,8 @@ class StoryPlaybackService : MediaSessionService() {
         scope.launch { controlMutex.withLock { resumeInternalLocked() } }
     }
 
-    /** Caller must hold [controlMutex]. */
-    private fun resumeInternalLocked() {
+    /** Caller must hold [controlMutex]; runs on the IO scope (index scan is DB-backed). */
+    private suspend fun resumeInternalLocked() {
         if (cues.isEmpty()) return
         if (!requestAudioFocus()) return
         val pausedForMs = SystemClock.elapsedRealtime() - pausedAtElapsedMs
@@ -501,6 +576,10 @@ class StoryPlaybackService : MediaSessionService() {
             currentIndex = target
             sentenceStartedAtElapsedMs = SystemClock.elapsedRealtime()
             val sentence = sentences[target]
+            currentSentence = sentence
+            currentDurationMs = durationAt(target)
+            playedMsBeforeCurrent = positionBefore(target)
+            trackedIndex = target
             PlaybackCoordinator.publishState(
                 PlaybackCoordinator.UiState(
                     isPlaying = autoplay,
@@ -520,31 +599,28 @@ class StoryPlaybackService : MediaSessionService() {
     }
 
     private fun rewind15Seconds() {
-        val targetPosMs = maxOf(0L, estimatedPositionMs() - REWIND_15_MS)
-        seekToIndex(
-            index = indexForPosition(targetPosMs),
-            autoplay = PlaybackCoordinator.state.value.isPlaying
-        )
-    }
-
-    private fun indexForPosition(positionMs: Long): Int = synchronized(durationsMs) {
-        if (durationsMs.isEmpty()) return 0
-        var acc = 0L
-        for (i in durationsMs.indices) {
-            acc += durationsMs[i]
-            if (positionMs < acc) return i
+        // m-11: the position → index lookup is a windowed scan, so it runs on
+        // the IO scope, never the caller's thread.
+        scope.launch {
+            val targetPosMs = maxOf(0L, estimatedPositionMs() - REWIND_15_MS)
+            seekToIndex(
+                index = indexForPosition(targetPosMs),
+                autoplay = PlaybackCoordinator.state.value.isPlaying
+            )
         }
-        durationsMs.lastIndex
     }
 
-    private fun estimatedPositionMs(): Long = synchronized(durationsMs) {
-        val before = durationsMs.take(currentIndex.coerceIn(0, durationsMs.size)).sum()
+    private fun indexForPosition(positionMs: Long): Int =
+        durationIndex?.indexForPosition(positionMs) ?: 0
+
+    private fun estimatedPositionMs(): Long {
         val offset = (SystemClock.elapsedRealtime() - sentenceStartedAtElapsedMs)
-            .coerceIn(0L, durationsMs.getOrElse(currentIndex) { 0L })
-        before + if (PlaybackCoordinator.state.value.isPlaying) offset else 0L
+            .coerceIn(0L, currentDurationMs)
+        return playedMsBeforeCurrent + if (PlaybackCoordinator.state.value.isPlaying) offset else 0L
     }
 
-    private fun totalDurationMs(): Long = synchronized(durationsMs) { durationsMs.sum() }
+    /** One Long for the media session; scanned lazily by loadBook (windowed). */
+    private fun totalDurationMs(): Long = totalDurationMsCache
 
     private suspend fun collectCoordinatorSettings() {
         scope.launch {
@@ -570,7 +646,7 @@ class StoryPlaybackService : MediaSessionService() {
     }
 
     private fun publishState() {
-        val sentence = sentences.getOrNull(currentIndex)
+        val sentence = currentSentence
         PlaybackCoordinator.publishState(
             PlaybackCoordinator.UiState(
                 isPlaying = PlaybackCoordinator.state.value.isPlaying,
@@ -585,7 +661,7 @@ class StoryPlaybackService : MediaSessionService() {
         playbackJob?.cancel()
         playbackJob = null
         val progress = bookId?.let { id ->
-            sentences.getOrNull(currentIndex)?.let { s ->
+            currentSentence?.let { s ->
                 ReadingProgress(id, s.globalOrder, s.sentenceId)
             }
         }
@@ -619,12 +695,6 @@ class StoryPlaybackService : MediaSessionService() {
     private fun abandonAudioFocus() {
         focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
         focusRequest = null
-    }
-
-    private fun estimateDurationMs(cue: DirectedSentence): Long {
-        val words = cue.text.split(Regex("\\s+")).count { it.isNotEmpty() }
-        return ((maxOf(1, words) * WORD_MS) / cue.paceMultiplier.coerceAtLeast(0.5f)).toLong()
-            .coerceAtLeast(MIN_SENTENCE_MS)
     }
 
     /**
@@ -715,10 +785,14 @@ class StoryPlaybackService : MediaSessionService() {
                     currentIndex + 1,
                     autoplay = PlaybackCoordinator.state.value.isPlaying
                 )
-                else -> seekToIndex(
-                    indexForPosition(positionMs),
-                    autoplay = PlaybackCoordinator.state.value.isPlaying
-                )
+                // m-11: position → index is a windowed DB scan; keep it off
+                // the main (player) thread.
+                else -> scope.launch {
+                    seekToIndex(
+                        indexForPosition(positionMs),
+                        autoplay = PlaybackCoordinator.state.value.isPlaying
+                    )
+                }
             }
             return Futures.immediateFuture(null)
         }
@@ -770,8 +844,8 @@ class StoryPlaybackService : MediaSessionService() {
         // director still needs a non-empty window (directWindow requires it);
         // a 1-sentence window satisfies that and cannot telegraph unheard text.
         private const val DIRECTOR_WINDOW = 1
-        private const val WORD_MS = 380L
-        private const val MIN_SENTENCE_MS = 600L
+        /** m-11: local position deltas up to this size reuse the duration cache. */
+        private const val WINDOW_JUMP = 256
         private const val REWIND_15_MS = 15_000L
         private const val DUCK_FOCUS_FACTOR = 0.251f // -12 dB
         private const val PLAYBACK_CHANNEL_ID = "storyweaver_playback"

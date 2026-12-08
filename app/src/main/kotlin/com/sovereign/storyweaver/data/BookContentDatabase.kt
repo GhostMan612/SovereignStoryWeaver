@@ -465,6 +465,24 @@ class BookContentDatabase(
         )
     }
 
+    /** m-11: total sentences, so a windowed view knows its size without loading rows. */
+    fun sentenceCount(bookId: String): Int =
+        sql.query(
+            "SELECT COUNT(*) AS c FROM sentences WHERE book_id = ?",
+            listOf(bookId)
+        ).firstOrNull()?.intAt("c") ?: 0
+
+    /**
+     * m-11: list index of the first sentence at/after [globalOrder], without
+     * loading the book. Returns the sentence count when every sentence is
+     * before [globalOrder] (caller clamps).
+     */
+    fun sentenceIndexAtOrAfterOrder(bookId: String, globalOrder: Int): Int =
+        sql.query(
+            "SELECT COUNT(*) AS c FROM sentences WHERE book_id = ? AND global_order < ?",
+            listOf(bookId, globalOrder)
+        ).firstOrNull()?.intAt("c") ?: 0
+
     private fun mapSentenceRows(
         bookId: String,
         rows: List<Map<String, Any?>>
