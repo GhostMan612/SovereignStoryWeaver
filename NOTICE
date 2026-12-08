@@ -160,3 +160,20 @@ Version 2.0 (LICENSE verified live 8 Dec 2026; master, Mihon fork).
   names; StoryWeaver is offline/local-only and has no sources) and
   Komikku's image decoder (behind Mihon's strip decoder, already
   copied as A1 — never copied, per pass 2).
+
+- REA pass-2 copy (vertical chapter navigator): app/src/main/java/
+  eu/kanade/presentation/reader/components/ChapterNavigator.kt —
+  ChapterNavigator() (horizontal bar) + ChapterNavigatorVert()
+  (vertical side rail, the SY addition) — adapted into
+  app/src/main/kotlin/com/sovereign/storyweaver/ui/ChapterNavigator.kt
+  and wired into ui/ReaderScreen.kt (horizontal bar in the chrome
+  header for pager modes; vertical rail beside the text column for
+  webtoon modes). A "page" is a paragraph block of the text reader
+  and a "chapter" is a ChapterRange; jumps go through onCursorChange.
+  Pure helper chapterIndexForOrder() is in the same file. Komikku's
+  custom Slider wrapper and MR string resources do not exist here —
+  Material3 Slider is used directly and the prev/next controls are
+  text buttons instead of material-icons-extended vectors, which
+  StoryWeaver does not depend on. The vertical slider keeps
+  Komikku's rotation trick (graphicsLayer rotationZ + swapped layout
+  constraints) verbatim.
