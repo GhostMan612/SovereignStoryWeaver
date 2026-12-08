@@ -25,11 +25,13 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.sovereign.storyweaver.BuildConfig
+import com.sovereign.storyweaver.ai.GgufModelManager
 import com.sovereign.storyweaver.data.StoryWeaverDatabases
 import com.sovereign.storyweaver.domain.CanonicalSentence
 import com.sovereign.storyweaver.domain.CompanionVisualState
 import com.sovereign.storyweaver.domain.DeliveryStyle
 import com.sovereign.storyweaver.domain.DirectedSentence
+import com.sovereign.storyweaver.domain.NARRATOR_VOICE_PROFILE_ID
 import com.sovereign.storyweaver.domain.NarrationEngine
 import com.sovereign.storyweaver.domain.ReadingProgress
 import com.sovereign.storyweaver.domain.VoiceEvent
@@ -157,7 +159,14 @@ class StoryPlaybackService : MediaSessionService() {
             client = proxyClient,
             entitlement = entitlementProvider,
             uidProvider = { installUid },
-            fallback = ttsEngine
+            // L-06: the local fallback is the unified engine — GGUF-directed
+            // narration while a model is loaded, otherwise exactly the
+            // WO-004 engine. Chain: proxy (premium) -> GGUF-directed
+            // (model loaded) -> Android TTS (no model).
+            fallback = UnifiedLocalNarrationEngine(
+                ggufEngineProvider = { GgufModelManager.sharedNarrationEngine() },
+                plainEngine = ttsEngine
+            )
         )
         prefetchQueue = PrefetchNarrationQueue(narrationEngine, scope)
         director = RuleBasedMoodDirector(databases.bookContentDatabase)
@@ -281,7 +290,7 @@ class StoryPlaybackService : MediaSessionService() {
             DirectedSentence(
                 sentenceId = sentence.sentenceId,
                 speakerKey = sentence.speakerKey,
-                voiceProfileId = "narrator_warm_baritone",
+                voiceProfileId = NARRATOR_VOICE_PROFILE_ID,
                 text = sentence.text,
                 style = sentence.styleHint,
                 paceMultiplier = 1.0f
@@ -461,7 +470,7 @@ class StoryPlaybackService : MediaSessionService() {
         val cue = DirectedSentence(
             sentenceId = "qa-reply",
             speakerKey = "narrator",
-            voiceProfileId = "narrator_warm_baritone",
+            voiceProfileId = NARRATOR_VOICE_PROFILE_ID,
             text = text,
             style = DeliveryStyle.CALM,
             paceMultiplier = 1.0f
