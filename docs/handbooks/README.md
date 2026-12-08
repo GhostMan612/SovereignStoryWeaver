@@ -734,3 +734,42 @@ Decisions for Glenn: WO-004 number collision (audit flag 1) — the mixer WO thi
 
 ---
 
+
+---
+
+## Open-Source Licensing, Commercial Compliance & SBOM Governance (10-Pack)
+
+- **File:** `docs/handbooks/oss_licensing_compliance_sbom_masterbook_v1_2.pdf` — 1,502,228 bytes, 12 pages, SHA-256 `a1379f98a01d1aa31bc118a8989163955ed98b1153600c865b2815fc84481aca`
+- **Source:** Google Drive folder `coding cheat sheets`, set folder id `1HK0khQ4KuBNpskjEEkDdlEZSiD6_Fd61`, PDF file id `1qUDdTdWyTasAEaBUIVh5jOKdPwTCqbSG` (downloaded 8 Dec 2026, md5 `490cc606ee65fd35da28d4e8a7791272` verified exact against Drive)
+- **Rank:** Codex Brain check-in NEED-NEW (8 Dec 2026) — SW-4 live proof: no SBOM, no CI license gate, unattributed deps. Placed v1.2 only — the v1.1 and unversioned complete masterbooks are NOT placed.
+
+### Pack map
+
+- Pack 1 — License Taxonomy
+- Pack 2 — Copyleft & Linking
+- Pack 3 — AI Model & Weight Terms
+- Pack 4 — Media, Fonts & Maps
+- Pack 5 — Android Attribution
+- Pack 6 — Polyglot Auditing
+- Pack 7 — SBOM Standards (2026)
+- Pack 8 — Dual-License & NOTICE
+- Pack 9 — CI License & SBOM Gates
+- Pack 10 — Gallery, Decoder & Index
+
+### Fit (verified against live main `d93db6a`)
+
+- `NOTICE` names exactly two third-party components: Mihon (Apache-2.0) and libarchive-android — verified live. Unattributed in `NOTICE`: the vendored llama.cpp runtime (`storyweaver_llama`, `app/build.gradle.kts` WO-005 comment), Godot `4.7.2.stable`, and `androidx.media3:media3-session:1.4.1`. Pack 5 (Android Attribution) and Pack 8 (Dual-License & NOTICE) are the fix material.
+- No SBOM artifact exists on main (tree search for `sbom` returns nothing; the single code-search hit for `SBOM` is a mention inside `app/src/test/kotlin/com/sovereign/storyweaver/Wo003ImportTest.kt`, not an artifact). Pack 7 (CycloneDX 1.7 / SPDX 3.0) is greenfield.
+- No CI license gate: live `.github/workflows/ci.yml` (verified in full) runs secret-scan grep, proxy pytest, `testDebugUnitTest` + `assembleDebug`, the 16 KB ELF gate, dead-asset check, and schema/manifest validation — no license/SBOM step. Pack 9 is greenfield; a gate is a future workflow change (token-blocked from this VM — workflow scope).
+- Pack 3 (AI model & weight terms) applies to the WO-005 on-device narration path: vendored llama.cpp + shared GGUF store (`Documents/.Sovereign_GGUFs`) with no weight-license tracking in code. Pack 6 (polyglot auditing) covers the native `.so` blind spot the book flags — Gradle/pip scanners miss NDK C++ libraries.
+
+### Corrections
+
+- **C1 OVERCORRECTED — still wrong in v1.2.** Pack 6 labels both JUCE and Tracktion as GPLv3 ("Dual-licensed frameworks (JUCE/Tracktion GPLv3 vs. Commercial)"; "offer GPLv3 (not AGPLv3 — no SaaS network-use trigger)"). Right for Tracktion (GPL-3.0-or-later or commercial), WRONG for JUCE 9.0.5, which is AGPL-3.0-only or commercial — the AGPL network-use trigger DOES apply to JUCE. Do not cite GPLv3 for JUCE. No corrected Drive version exists; this README note is the erratum.
+- **C3 STILL WRONG in v1.2.** Pack 9's printed Trivy fragment retains `scanners: "license"` + `severity: "HIGH,CRITICAL"` verbatim — license findings carry no severity. Do not copy the fragment as-is.
+- **C2 PARTIALLY FIXED in v1.2.** Pack 9's workflow fragment now has `on: [pull_request, push]` and all three actions as `<40-char-commit-sha>` placeholders with "(never @v4/@v0/@master!)" warnings — but a placeholder is not a pin, and the fragment still lacks `name:`, `permissions:`, and step names. Resolve real SHAs before any gate lands.
+- **C18 — unsourced framing.** Pack 7's "CISA 2026 elements" is unsourced; CISA's SBOM minimum-elements guidance is 2021. Treat the year as the book's framing, not a cited standard.
+
+### Decisions for Glenn
+
+- None for placement. The Pack 9 CI license/SBOM gate adoption (and its SHA-pinning) is a future work-order call, not a placement decision. No Drive rebuild is owed for C1/C3 — the errata above carry them until a corrected version exists.
