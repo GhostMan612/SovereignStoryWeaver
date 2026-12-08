@@ -773,3 +773,42 @@ Decisions for Glenn: WO-004 number collision (audit flag 1) — the mixer WO thi
 ### Decisions for Glenn
 
 - None for placement. The Pack 9 CI license/SBOM gate adoption (and its SHA-pinning) is a future work-order call, not a placement decision. No Drive rebuild is owed for C1/C3 — the errata above carry them until a corrected version exists.
+
+---
+
+## Offline Backup, Restore, Encrypted Portability & Schema Migration (10-Pack)
+
+- **File:** `docs/handbooks/offline_backup_restore_encrypted_portability_complete_masterbook.pdf` — 1,299,748 bytes, 12 pages, SHA-256 `94cc3bc15206f2ca5d5483a076ae7bb28c3a57091d8dc8b068de6bc8b30a8fef`
+- **Source:** Google Drive folder `coding cheat sheets`, set folder id `1zRF9LAsIUU-_cLMgyL7Cl05VedbWPTr-`, PDF file id `13SLvktVhGjraRM1wri8BF0EWw3HhGthL` (downloaded 8 Dec 2026, md5 `5b4ce0e1893d32cefa6481a8fdaf1a63` verified exact against Drive)
+- **Rank:** Codex Brain check-in NEED-NEW (8 Dec 2026) — SW-8 live proof: two-database split with no export/import/backup path; uninstall loses all user state.
+
+### Pack map
+
+- Pack 1 — Archive Format & Zip-Slip
+- Pack 2 — SQLite Hot Backups
+- Pack 3 — Encrypted Portable .sbk
+- Pack 4 — Android SAF Streaming
+- Pack 5 — Atomic Staged Restore
+- Pack 6 — Schema-Versioned Restore
+- Pack 7 — Media Dedup & Paths
+- Pack 8 — Android Auto Backup
+- Pack 9 — Golden & Fuzz Restore CI
+- Pack 10 — Gallery, Decoder & Index
+
+### Fit (verified against live main `078be48e`)
+
+- The two-database split this book backs up is shipped: `schema/book_content_v1.sql` (immutable books/chapters/sentences) vs `schema/user_state_v1.sql` (progress/bookmarks/notes/cast). Both are STRICT tables, executed verbatim by the JVM tests via sqlite-jdbc.
+- No backup/restore path exists: tree search for `export`/`backup` returns only `godot_room/export_presets.cfg`; code search for `exportDatabase`/`importDatabase` returns 0 hits; the three `Backup` hits in Kotlin sources are mentions (`UserStateDatabase.kt`, `SharedGgufStore.kt`, `SharedGgufGrantStore.kt`), not an export/import implementation. Packs 1–6 are the build material for the missing path.
+- Pack 4 (SAF streaming) maps to the existing import pattern: WO-003's `SafBookImporter` does temp-file streaming SHA-256 for book import — the same streaming shape, not yet applied to backup bundles.
+- Pack 8 (Android Auto Backup) is explicitly opted out of: `app/src/main/AndroidManifest.xml:10` sets `android:allowBackup="false"`. Any Pack 8 adoption is a deliberate reversal of that manifest decision, not a default.
+- Pack 6 (schema-versioned restore) has no migration to restore against yet: no schema migration exists on main (Pack 8 of the SQL book notes the same). The book is the discipline to adopt when the next schema version lands.
+- Pack 3's encrypted portable format is the only encryption story for user state: the vault is not encrypted today (plain AndroidX bundled SQLite `2.5.0`; see the Security Hardening section's open SQLCipher question).
+
+### Corrections
+
+- **Argon2id is not in the Android SDK.** Pack 3 prescribes Argon2id (64 MiB, 3 iters) + AES-256-GCM for the portable `.sbk` format. On Android that needs a KDF dependency (Bouncy Castle / libsodium) — do not read it as stdlib-available. The zero-dependency floor is PBKDF2WithHmacSHA256 at 600k iterations.
+- No other corrections in this pass.
+
+### Decisions for Glenn
+
+- None for placement. Where the backup lives (SAF user-chosen bundle vs Auto Backup reversal vs proxy-side copy) and whether the `.sbk` format adopts Argon2id-via-dependency or the PBKDF2 floor are work-order calls, not placement decisions.
