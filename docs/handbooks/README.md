@@ -11,9 +11,13 @@ Placement order follows the StoryWeaver gap audit of 6 Dec 2026 (base
 already depends on. One draft PR per set, sequential merges — every placement
 touches this index.
 
-Note on CI: the live `.github/workflows/ci.yml` runs only a secret-scan grep
-and schema/manifest validation — no unit-test job, no APK build. Placement
-PRs are verified against that workflow only.
+Note on CI (corrected 8 Dec 2026, WO-008 merged): the live `.github/workflows/ci.yml`
+`gates` job runs the Zero-Key APK Secret Scan grep, the Proxy Test Suite
+(`pytest proxy/tests/ -q`), `gradlew testDebugUnitTest assembleDebug` (JDK 21,
+Android SDK platform 35, NDK 27.2.12479018), the 16 KB ELF Alignment + Godot
+Pack Gate (`scripts/check_elf_alignment.py` on the debug APK), a Zero Dead
+Assets check, and SQLite-schema + JSON-manifest validation. Placement PRs are
+verified against that workflow. Device (ADB) gates still run manually.
 
 ## Ebook Reader Engines & Comic-Manga Panel-OCR Pipelines (10-Pack)
 
@@ -28,8 +32,8 @@ PRs are verified against that workflow only.
 - Pack 3: Deterministic Sentence Segmentation & CFI Anchors — sentence_id / global_order anchors.
 - Pack 4: Minimal Distraction-Free Compose Reader UI — the reader surface.
 - Pack 5: CBZ, CBR & PDF Comic Streaming & Bitmap Pool — the comic viewport cache.
-- Pack 6: Comic Panel Segmentation & Guided Panel View — next import work, not shipped.
-- Pack 7: Speech Bubble Detection, OCR & Bubble Ordering — next import work, not shipped.
+- Pack 6: Comic Panel Segmentation & Guided Panel View — shipped in WO-007 (`comic/PanelSegmenter.kt`, `data/PanelDetector.kt`, `ui/XRayPanel.kt`).
+- Pack 7: Speech Bubble Detection, OCR & Bubble Ordering — shipped in WO-007 (`comic/ComicOcrPipeline.kt`, `data/BubbleIndex.kt`).
 - Pack 8: Vision Scene Tagging for Silent Comic Panels — next import work, not shipped.
 - Pack 9: Two-Database Split: Immutable Book vs User State — the shipped schema split.
 - Pack 10: Parser, Panel-OCR & Golden Fixture QA Suite — next import work, not shipped.
@@ -44,7 +48,7 @@ PRs are verified against that workflow only.
 
 ### Corrections
 
-- The book's architecture invariant ("Every imported EPUB, PDF, CBZ, or CBR compiles once into an immutable `book_content.db`") presumes PDF and CBR import. That is not built: code search for `PdfParser` / `CbrParser` / `PdfBox` returns 0 hits on main. Only the schema format CHECK (`schema/book_content_v1.sql:10`) and `BookFormat` (`domain/Models.kt:3`) accept PDF/CBR. WO-003 covers EPUB/CBZ/TXT only. Packs 6–8 and 10 are next import work, not a description of shipped code.
+- The book's architecture invariant ("Every imported EPUB, PDF, CBZ, or CBR compiles once into an immutable `book_content.db`") presumes PDF and CBR import. That is not built: code search for `PdfParser` / `CbrParser` / `PdfBox` returns 0 hits on main. Only the schema format CHECK (`schema/book_content_v1.sql:10`) and `BookFormat` (`domain/Models.kt:3`) accept PDF/CBR. WO-003 covers EPUB/CBZ/TXT only. Packs 8 (vision scene tagging — no scene-tag code on main) and 10 (panel-OCR QA suite) are next import work, not a description of shipped code. Packs 6–7 shipped in WO-007; see the Pack map above.
 
 ### Decisions for Glenn
 
@@ -60,8 +64,8 @@ PRs are verified against that workflow only.
 
 ### Pack map
 
-- Pack 1: 3-Bus Dynamic Mixer & Sidechain Ducking — interface only in code; no playback impl yet.
-- Pack 2: LLM Director Pass & Scene Timeline Schema — interface only in code.
+- Pack 1: 3-Bus Dynamic Mixer & Sidechain Ducking — shipped in WO-004 (`audio/ThreeBusAudioMixer.kt`, `audio/ThreeBusMixerCore.kt`, `audio/StoryPlaybackService.kt` as `MediaSessionService`).
+- Pack 2: LLM Director Pass & Scene Timeline Schema — implemented as a rule-based offline director in WO-004 (`audio/RuleBasedMoodDirector.kt`); the LLM pass itself is still unbuilt.
 - Pack 3: Hybrid Soundbank + Generative SFX API Cache — future; no SFX fetching in code.
 - Pack 4: Seamless Loops, Equal-Power Crossfades & Transitions — future mixer work.
 - Pack 5: LUFS Loudness Normalization & Hearing Safety — targets already in the asset manifest.
@@ -73,8 +77,8 @@ PRs are verified against that workflow only.
 
 ### Fit (verified against live main `cc125a8`)
 
-- Pack 1: three-bus shape is the contract — `AudioMixerEngine.setBusGains(voice, ambience, sfx)` — `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:22–29`. Interface only; see Corrections.
-- Pack 2: `DirectorEngine.directWindow` — `domain/Contracts.kt:18–20` (interface only); `DirectorCue` carries `ambienceTag`, `roomPreset`, `sfxCues` — `domain/Models.kt:51–57`.
+- Pack 1: three-bus shape is the contract — `AudioMixerEngine.setBusGains(voice, ambience, sfx)` — `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:22–29`. Implemented in WO-004 (`audio/ThreeBusAudioMixer.kt`, `audio/ThreeBusMixerCore.kt`); see Corrections for the still-unbuilt native half.
+- Pack 2: `DirectorEngine.directWindow` — `domain/Contracts.kt:18–20`, implemented by `audio/RuleBasedMoodDirector.kt` (WO-004 §1.3: keyword-scans a look-ahead window, emits a validated `DirectorCue`, caches cue JSON in `director_cues_cache`); `DirectorCue` carries `ambienceTag`, `roomPreset`, `sfxCues` — `domain/Models.kt:51–57`. Rule-based, not LLM — the LLM director pass is still unbuilt.
 - Pack 6: Godot bridge via lazy plugin provider — `godot/GodotVirtualRoomBridge.kt:17–21`; Godot pinned `4.7.2.stable` — `app/build.gradle.kts:78`; room capped at 30 FPS, GL Compatibility — `godot_room/project.godot:13`.
 - Pack 7: `VirtualRoomBridge.applyRoomPreset` — `domain/Contracts.kt:47–54`; `RoomPreset` (`presetKey`, `lightHex`, `energy`, `weather`) — `domain/Models.kt:37–42`.
 - Pack 8: 20 Hz / 50 ms RMS throttle so the JNI signal never floods the render thread — `godot/VoiceRmsThrottle.kt:4–8`, wired in `godot/GodotVirtualRoomBridge.kt:21`.
@@ -84,12 +88,12 @@ PRs are verified against that workflow only.
 
 ### Corrections
 
-- The book's invariant describes the production Oboe/C++ 3-bus mixer with envelope ducking. At `cc125a8` that mixer does not exist: code search for `Media3` hits only the blueprint doc (`Media3StubMixer` listed as a future impl); `app/build.gradle.kts:57–81` contains no Media3/ExoPlayer dependency; code search for `MediaSessionService` hits only docs, no code. Do not read Packs 1, 4, or 6 as describing shipped audio — the shipped part is the Kotlin interface plus the Godot room.
-- The live CI does not run unit tests or an APK build (`.github/workflows/ci.yml` is secret-scan grep + schema/manifest validation only), so any Pack 10 QA-gate wording that presumes CI enforcement does not apply yet.
+- The book's invariant describes the production Oboe/C++ 3-bus mixer with envelope ducking. At `cc125a8` that mixer did not exist; WO-004 has since shipped the Kotlin 3-bus mixer (`audio/ThreeBusAudioMixer.kt`, `audio/ThreeBusMixerCore.kt`) behind a `MediaSessionService` (`audio/StoryPlaybackService.kt`, `androidx.media3:media3-session:1.4.1` in `app/build.gradle.kts`). The Oboe/C++ native mixer itself is still unbuilt — do not read Packs 1, 4, or 6 as describing native audio.
+- CI now runs the JVM tests and builds the debug APK (WO-008; see the header note), so Pack 10 QA-gate wording that presumes CI enforcement applies to the JVM/APK gates — device gates are still manual.
 
 ### Decisions for Glenn
 
-- **WO-004 numbering collision (open, from the audit):** the landed WO-003 doc says WO-004 wires the 3-bus mixer shell + `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Renumber one of them (e.g. GGUF to WO-005) or fold the mixer into the GGUF WO — before either lands. No other decision needed for placement.
+- **WO-004 numbering collision — RESOLVED:** WO-004 is the 3-bus mixer / `MediaSessionService` (shipped), WO-005 is the GGUF / on-device-narration work (shipped, PR #52). Both work orders are on main; no renumbering remains. No other decision needed for placement.
 
 ---
 
@@ -106,7 +110,7 @@ PRs are verified against that workflow only.
 - Pack 3: Look-Ahead Pre-Fetch & Gapless Sentence Queue — future; no queue or provider impl in code.
 - Pack 4: Realtime Voice Turns: WebSocket vs WebRTC — future; no voice-turn transport in code.
 - Pack 5: VAD, Acoustic Echo Cancellation & Barge-In — future; no VAD or mic code in the app.
-- Pack 6: Media3, MediaSession & Lock-Screen Controls — future; no Media3 in code.
+- Pack 6: Media3, MediaSession & Lock-Screen Controls — shipped in WO-004 (`audio/StoryPlaybackService.kt`, `androidx.media3:media3-session:1.4.1`).
 - Pack 7: Multi-Character Attribution & Voice Casting — `book_cast_overrides` + voice profiles shipped.
 - Pack 8: Audio-to-Text Sync & Live Word Highlighting — sync hooks shipped (`wordOffsetsMs`, `playback_offset_ms`).
 - Pack 9: Offline Degradation, Retries & Network Resilience — future; no provider impl yet.
@@ -123,7 +127,7 @@ PRs are verified against that workflow only.
 
 ### Corrections
 
-- Pack 1's interface matches `Contracts.kt` exactly, but the book's streaming machinery (Packs 3, 9: prefetch queue, retries, offline fallback) is unbuilt — there is no `NarrationEngine` implementation on main, and `AndroidTtsFallback` appears only in the blueprint as a planned MVP implementation. Pack 6 (Media3/MediaSession lockscreen) likewise has no code behind it yet. Read Packs 3–6, 9–10 as the build spec, not as shipped behavior.
+- Pack 1's interface matches `Contracts.kt` exactly, and now has an implementation: `audio/AndroidLocalTtsNarrationEngine.kt` (WO-004) plus `ai/AndroidTtsSpeaker.kt`. The book's streaming machinery (Packs 3, 9: prefetch queue, retries, offline fallback) is still unbuilt — read Packs 3–5, 9–10 as the build spec, not as shipped behavior. Pack 6 (Media3/MediaSession lockscreen) has code behind it now (`audio/StoryPlaybackService.kt`).
 
 ### Decisions for Glenn
 
@@ -148,7 +152,7 @@ PRs are verified against that workflow only.
 - Pack 7: Context-Aware Vocabulary & Lore Lookup — future; no lore lookup.
 - Pack 8: Multi-Turn Voice Q&A Memory & Context Pruning — future; no Q&A memory.
 - Pack 9: Post-Generation Grounding Audit & Citation Check — future; no audit step in code.
-- Pack 10: Anti-Spoiler & Grounding Evaluation Harness — future; no eval harness or CI gate.
+- Pack 10: Anti-Spoiler & Grounding Evaluation Harness — future; no eval harness exists, and no CI gate for one (CI now runs JVM tests + APK, WO-008, but no eval job).
 
 ### Fit (verified against live main `cc125a8`)
 
@@ -160,7 +164,7 @@ PRs are verified against that workflow only.
 
 ### Corrections
 
-- Pack 10 assumes CI scoring gates for the anti-spoiler eval harness. Live `.github/workflows/ci.yml` has no test job, no eval job, and no APK build at all — it runs only the secret-scan grep and the schema/manifest validation. The harness and its CI gate both still need building. No correction on Pack 1: the book's invariant ("`WHERE chunk_end_order <= :currentCursor` at the SQL layer — never as a post-hoc prompt hint") matches the shipped code exactly.
+- Pack 10 assumes CI scoring gates for the anti-spoiler eval harness. Live `.github/workflows/ci.yml` now runs the JVM tests and builds the debug APK (WO-008), but has no eval job. The harness and its CI gate both still need building. No correction on Pack 1: the book's invariant ("`WHERE chunk_end_order <= :currentCursor` at the SQL layer — never as a post-hoc prompt hint") matches the shipped code exactly.
 
 ### Decisions for Glenn
 
@@ -187,20 +191,20 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- The proxy is a two-endpoint skeleton: `proxy/app/main.py` exposes only `GET /v1/health` and `POST /v1/narrate/preview-check` (FastAPI, Pydantic `NarrateRequest`, 600-char cap). No TTS call, no billing, no quotas, no auth. Packs 1–4 and 7 are the whole unbuilt premium path.
-- Zero-key invariant is already the design: the proxy docstring says "zero keys in Android APK", and `narrate_preview_check` never logs `req.text` (SHA-256 hash, first 12 hex, only). Pack 1 (zero-key proxy) and Pack 8 (zero-retention) codify what the skeleton already does.
-- Audit flag 4, verified live: `EntitlementProvider` is interface-only (`app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:56-60` — `tier` / `trialDaysRemaining` StateFlows, `refreshEntitlement()`), and `schema/user_state_v1.sql` has no trial table (tables are `reading_progress`, `user_bookmarks`, `user_notes`, `book_cast_overrides`, `audio_preferences`). The 10-day trial has nowhere to persist yet; Pack 2 is the design to build against.
-- No billing code exists anywhere: code search for `BillingClient` returns 0 hits, and `app/build.gradle.kts` has no billing dependency. Packs 3–4 (RTDN, Play Integrity) have no code to reconcile against yet.
-- Live CI does not run the premium path: `.github/workflows/ci.yml` runs only the secret-scan grep and schema/manifest validation — no unit-test job, no APK build.
+- The proxy is no longer a two-endpoint skeleton (WO-006, proxy v0.2.0): `proxy/app/main.py` exposes six routes — `GET /v1/health`, `POST /v1/narrate/preview-check` (600-char cap), `GET /v1/entitlement`, `POST /v1/narrate/stream` (`StreamingResponse`, audio/L16, atomic quota reservation, bounded LRU cache), `POST /v1/qa` (extractive mock answer with a cursor trust-boundary), and `POST /v1/webhooks/play-rtdn`. Quota/tier enforcement IS built (`proxy/app/entitlements.py`: 10-day trial from first sight of a uid, daily caps 60 min narration / 25 QA turns, OK / WARN_80 / EXCEEDED, RTDN idempotent by message_id). Still unbuilt: no cloud TTS upstream (`EnvCloudTtsAdapter` is a 503 seam), no request auth (uid is a plain request field), no durable backing store (in-memory by design, single replica). Packs 2 and 7 are now partly built; Packs 3–4 (billing client, Play Integrity) still have no app-side code.
+- Zero-key invariant is already the design: the proxy docstring says "zero keys in Android APK", and `narrate_preview_check` never logs `req.text` (SHA-256 hash, first 12 hex, only); the other endpoints log only allow-listed fields (`log_event`). Pack 1 (zero-key proxy) and Pack 8 (zero-retention) codify what the service already does.
+- Audit flag 4 is closed (WO-006): `EntitlementProvider` now has an implementation (`network/ProxyEntitlementProvider.kt`, with `network/ProxyNarrationEngine.kt` and `qa/VoiceQaCoordinator.kt`), and `schema/user_state_v1.sql` has a dedicated `trial_state` table (M-09, singleton row `trial_id = 1`, trial clock starts offline). The 10-day trial persists both on-device (trial_state) and server-side (`EntitlementStore`); Pack 2 is the shipped design, not a design to build against.
+- No billing code exists in the app: code search for `BillingClient` returns only this README's own mention, and `app/build.gradle.kts` has no billing dependency. Pack 3's RTDN half now exists server-side (`POST /v1/webhooks/play-rtdn`, idempotent by message_id); Play Integrity (Pack 4) still has no code anywhere.
+- Live CI runs the JVM tests and builds the debug APK (WO-008; see the header note), but no premium-path job exists: the proxy has no billing/quota/auth code for CI to exercise yet.
 
 ### Corrections
 
-- README line 29 overstates the CI gates: it says `ci.yml` covers "secret scan, schema, unit tests, APK". Verified live: `ci.yml` runs only the secret-scan grep and the schema/manifest validation. The 28 JVM tests exist; CI does not run them, and no APK is built. (Audit flag 2; relevant here because Pack 10's launch checklist assumes real gates.)
+- The header note's old CI claim ("secret-scan + schema validation only") was stale: WO-008 added the JVM-test job and the debug APK build, so `ci.yml` now covers secret scan, schema, unit tests, and APK (see the header note). The 383 JVM tests exist and CI runs them. (Audit flag 2 is closed for the JVM/APK gates; Pack 10's launch checklist still assumes billing/quota gates that do not exist yet.)
 
 ### Decisions for Glenn
 
-- **Trial persistence:** where does the 10-day trial state live — a new table in `user_state.db` (Pack 2 state machine) or server-side only via the proxy? No code exists yet; the book's Pack 2 is the design input.
-- **Proxy hosting/ops:** who runs the FastAPI proxy in production (Pack 10 launch checklist)? The skeleton has no deploy target, no auth, and no quota enforcement.
+- **Trial persistence — RESOLVED (WO-006 / M-09):** both — a dedicated `trial_state` table in `user_state.db` (trial clock starts offline) and the server-side `EntitlementStore`. No decision remains.
+- **Proxy hosting/ops:** who runs the FastAPI proxy in production (Pack 10 launch checklist)? Still open — the proxy has no deploy target (no Dockerfile/deploy config in the tree), no request auth, and an in-memory store (single replica by design).
 
 ---
 
@@ -224,10 +228,10 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- Nothing on-device exists in the repo yet: code search for `GGUF` returns 0 hits; `app/build.gradle.kts` has no NDK/CMake block and no native dependency; the repo tree has no `.cpp`/`.c` files (the only native code is the Godot AAR). On-device narration (WO-005) is in flight, not landed — main has 0 PRs and WO-004 builder work sits outside the repo.
-- Pack 1 (GGUF/quant/KV) and Pack 5 (Android NDK llama.cpp) are the WO-005 working material; there is no code for them to contradict yet.
-- Pack 8 (offline model delivery / SHA-256 / storage hygiene) maps to the repo's existing SHA-256 practice: WO-003's `SafBookImporter` does temp-file streaming SHA-256 (commit `cc125a8` message, verified live), so the delivery pattern is familiar, just not applied to models.
-- Pack 9 (benchmarking / CI model gates) has no CI to hook into yet: live `.github/workflows/ci.yml` runs only a secret-scan grep and schema/manifest validation.
+- On-device narration is shipped (WO-005, PR #52 merged, merge commit `d5399cb`): `ai/GgufHeaderParser.kt`, `ai/GgufModelManager.kt`, `ai/SharedGgufStore.kt`, `ai/SharedGgufLoader.kt`, `ai/SharedGgufDownloader.kt`, `ai/SharedGgufIndex.kt`, `ai/SharedGgufGrantStore.kt`, `ai/SharedGgufMigration.kt`, `ai/SharedGgufModels.kt`, with `Wo005SharedGgufTest.kt` and `GgufGlobalHardeningTest.kt`. The vendored llama.cpp runtime (`storyweaver_llama`) is built via the NDK/CMake block in `app/build.gradle.kts` — native code now exists in the repo.
+- Pack 1 (GGUF/quant/KV) and Pack 5 (Android NDK llama.cpp) are the WO-005 shipped material; the code now exists to check the book against.
+- Pack 8 (offline model delivery / SHA-256 / storage hygiene) maps to the repo's existing SHA-256 practice: WO-003's `SafBookImporter` does temp-file streaming SHA-256 (commit `cc125a8` message, verified live), now also applied to model delivery in the GGUF store.
+- Pack 9 (benchmarking / CI model gates): CI now runs the JVM tests and builds the debug APK (WO-008; see the header note) — the model-gate shape the book describes has CI to hook into, but no model benchmark gate exists yet.
 - The shared model store is the shared `.Sovereign_GGUFs` folder at `Documents/.Sovereign_GGUFs` — canonical parent `/storage/emulated/0/Documents/.Sovereign_GGUFs`, per Glenn's 22:13 CST call (KEEP Documents; root is out), matching HuntingDog/MemoirForge as shipped. WO-005 (on-device narration) is in flight, not landed.
 
 ### Corrections
@@ -237,7 +241,7 @@ PRs are verified against that workflow only.
 ### Decisions for Glenn
 
 - **Shared GGUF store parent folder — DECIDED:** Documents, canonical path `/storage/emulated/0/Documents/.Sovereign_GGUFs` (Glenn, 22:13 CST — KEEP Documents; root is out). This matches HuntingDog/MemoirForge as shipped.
-- **WO-004 numbering collision (audit flag 1):** the landed WO-003 doc says WO-004 wires the 3-bus mixer / `MediaSessionService`, while the GGUF / on-device-narration work is also called WO-004. Decide: renumber GGUF to WO-005, or fold the mixer into the GGUF WO — before either lands. (This placement follows the parent brief's "WO-005 in flight" wording.)
+- **WO-004 numbering collision (audit flag 1) — RESOLVED:** WO-004 is the mixer, WO-005 is the GGUF work; both shipped and on main. (This placement followed the parent brief's "WO-005 in flight" wording; it has since landed as PR #52.)
 
 ---
 
@@ -262,12 +266,12 @@ PRs are verified against that workflow only.
 
 - The entire UI surface is Compose: `app/build.gradle.kts` pins `compose-bom 2024.12.01`, `material3`, `activity-compose 1.9.3`, `buildFeatures { compose = true }`. All four screens are Compose — `ui/ReaderScreen.kt`, `ui/LibraryScreen.kt`, `ui/ComicViewport.kt`, `ui/SettingsSheet.kt`.
 - Pack 4 (architecture / StateFlow / offline data) is the most-used: `ReaderScreen.kt` binds a virtualized `LazyColumn` to `roomBridge.activePreset.collectAsState()`, and `domain/Contracts.kt` is StateFlow throughout (`AudioMixerEngine.isPlaying`/`voiceRms`, `EntitlementProvider.tier`/`trialDaysRemaining`). The two-database SQLite + FTS5 offline store behind it is Pack 4's data half.
-- Pack 5 (testing / ADB QA / release hardening) maps to the 28 JVM tests in `app/src/test/` (6 test files, incl. `GodotRoomBridgeTest`, `SchemaInitTest`, `Wo003ImportTest`) — but live CI does not run them (see Corrections). The book's 16 KB / R8 / Free-Pro-flavor material matches the repo's release config (`isMinifyEnabled = true`, `useLegacyPackaging = false`, single free flavor so far).
+- Pack 5 (testing / ADB QA / release hardening) maps to the 383 JVM tests in `app/src/test/` (35 test files, incl. `GodotRoomBridgeTest`, `SchemaInitTest`, `Wo003ImportTest`) — and live CI runs them (WO-008). The book's 16 KB / R8 / Free-Pro-flavor material matches the repo's release config (`isMinifyEnabled = true`, `useLegacyPackaging = false`, single free flavor so far).
 - Pack 6 (M3 theming) covers the Settings sheet's Minimal Mode + 3 room presets (`ui/SettingsSheet.kt`, `godot/RoomPresets.kt`); Pack 1 covers the reader/library screen architecture itself.
 
 ### Corrections
 
-- README line 29 overstates the CI gates: it says `ci.yml` covers "secret scan, schema, unit tests, APK". Verified live: `.github/workflows/ci.yml` runs only the secret-scan grep and the schema/manifest validation. The 28 JVM tests exist; CI does not run them, and no APK is built. (Audit flag 2; Pack 5's release-hardening material assumes gates that do not exist yet.)
+- The header note's old CI claim ("secret-scan + schema validation only") was stale: WO-008 added the JVM-test job and the debug APK build, so `ci.yml` now covers secret scan, schema, unit tests, and APK (see the header note) — the audit's flag 2 is closed for those gates. Pack 5's release-hardening material assumes ADB/device gates that still do not exist yet.
 
 ### Decisions for Glenn
 
@@ -375,8 +379,8 @@ PRs are verified against that workflow only.
 - arm64-v8a only: `app/build.gradle.kts:18-20` — `ndk { abiFilters += listOf("arm64-v8a") }`.
 - 16 KB invariant: `app/build.gradle.kts:40-44` — `packaging.jniLibs.useLegacyPackaging = false` (comment: "Mandatory for 16 KB ELF alignment on Android 15+"); Godot pinned `4.7.2.stable` at L78 because 4.3.0/4.4.1 AARs measured 4 KB ELF align (comment L73-77).
 - R8: `app/build.gradle.kts:25-26` — release `isMinifyEnabled = true` with `proguard-android-optimize.txt` (Pack 4).
-- No NDK/CMake block exists yet: Pack 5 is for the future llama.cpp native leg (WO-004) — no `externalNativeBuild`, no native code in the repo today.
-- CI is minimal: `.github/workflows/ci.yml` runs only the secret-scan grep and schema/manifest validation — no unit-test job, no APK build, no 16 KB gate (Pack 9 is aspirational for this repo, not descriptive of current CI).
+- NDK/CMake block now exists (WO-005): the vendored llama.cpp runtime (`storyweaver_llama`) is built via `externalNativeBuild` — Pack 5 is the shipped native leg, not a future one. (The leg landed as WO-005; the book's "WO-004" label for it predates the renumbering.)
+- CI now runs the JVM tests and builds the debug APK with the 16 KB ELF gate (WO-008; see the header note) — Pack 9's CI/CD shape is partly descriptive now, not aspirational: the unit-test + APK + 16 KB gates exist; matrix/dual-flavor/release gates do not yet.
 
 ### Corrections
 
@@ -409,9 +413,9 @@ PRs are verified against that workflow only.
 
 ### Fit (verified against live main `cc125a8`)
 
-- **Billing is entirely unbuilt — stated plainly.** Code search for `BillingClient` returns 0 hits; `app/build.gradle.kts` has no billing dependency.
-- The only billing-adjacent code is the interface: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:56-60` — `EntitlementProvider` (`tier: StateFlow<EntitlementTier>`, `trialDaysRemaining`, `refreshEntitlement()`), interface only, no implementation.
-- Tier model exists but has nowhere to persist: `domain/Models.kt` — `EntitlementTier { FREE_READER, TRIAL_ACTIVE, PREMIUM_ACTIVE, GRACE_PERIOD }`; `schema/user_state_v1.sql` has no trial table — only the generic `audio_preferences` key/value table (L38-41).
+- **Billing is entirely unbuilt — stated plainly.** Code search for `BillingClient` returns only this README's own mention; `app/build.gradle.kts` has no billing dependency. The proxy's RTDN webhook (`POST /v1/webhooks/play-rtdn`) exists server-side, but nothing in the app purchases or verifies anything yet.
+- The billing-adjacent code is the interface plus its proxy implementation: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:56-60` — `EntitlementProvider` (`tier: StateFlow<EntitlementTier>`, `trialDaysRemaining`, `refreshEntitlement()`), implemented by `network/ProxyEntitlementProvider.kt` (WO-006) against the proxy's `GET /v1/entitlement`.
+- Tier model exists and now persists: `domain/Models.kt` — `EntitlementTier { FREE_READER, TRIAL_ACTIVE, PREMIUM_ACTIVE, GRACE_PERIOD }`; `schema/user_state_v1.sql` has a dedicated `trial_state` table (M-09, singleton row, trial clock starts offline) alongside the generic `audio_preferences` key/value table.
 - Pack 1's Play Billing Library 9.1 is recorded here as **the pin to use when billing is built, not as shipped code** — nothing in the repo uses it today.
 - Pack 3 (dual flavors) has no build counterpart yet: `app/build.gradle.kts` declares a single `applicationId = "com.sovereign.storyweaver"` (L12) with no `productFlavors` block.
 - Pack 7's 16 KB deadline is already covered by the repo's own invariant (`app/build.gradle.kts:43`, `useLegacyPackaging = false`; Godot 4.7.2 pin at L78).
@@ -447,10 +451,10 @@ PRs are verified against that workflow only.
 
 ### Fit (verified against live main `cc125a8`)
 
-- **No Oboe, no Whisper, no mic code, no native code in the repo today — stated plainly.** Code search for `oboe` hits only the blueprint's planned "Native Oboe 3-bus lock-free C++ mixer" row; `whisper` hits only the blueprint mention and the unrelated `DeliveryStyle.WHISPER` narration-style enum in `domain/Models.kt`. There is no `externalNativeBuild`, no C++ source, no `RECORD_AUDIO` permission.
-- The mixer is interface-only: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:22-29` — `AudioMixerEngine` (`setBusGains(voice, ambience, sfx)`, `setAmbienceBed`, `triggerSpotSfx`, `pauseAll`). No implementation class, no Media3 dependency, no playback class anywhere in code. **Do not write "Media3 mixer shell landed"** — the only "Media3" hit in the repo is the blueprint's planned-implementation name `Media3StubMixer`; the `cc125a8` commit message overstates this.
-- The FGS hook the future mixer needs is half-declared: `app/src/main/AndroidManifest.xml:5` declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, but no `<service>` element exists yet.
-- Mic is explicitly off at the Godot layer: `godot_room/export_presets.cfg` sets `permissions/record_audio=false`. Pack 5 (mic/FGS) and Pack 7 (Whisper Q&A input) are future work, gated on a mic-permission decision.
+- **No Oboe and no Whisper in the repo today — stated plainly.** Code search for `oboe` hits only the blueprint's planned "Native Oboe 3-bus lock-free C++ mixer" row; `whisper` hits only the blueprint mention and the unrelated `DeliveryStyle.WHISPER` narration-style enum in `domain/Models.kt`. Native code DOES exist now (vendored llama.cpp via the NDK/CMake block, WO-005), and `RECORD_AUDIO` is declared in the manifest (M-01 voice Q&A) — the "no native code / no mic permission" half of this note is stale.
+- The mixer is shipped (WO-004): `audio/ThreeBusAudioMixer.kt` implements `AudioMixerEngine` (`domain/Contracts.kt:22-29` — `setBusGains(voice, ambience, sfx)`, `setAmbienceBed`, `triggerSpotSfx`, `pauseAll`), with `audio/StoryPlaybackService.kt` as the `MediaSessionService` and `androidx.media3:media3-session:1.4.1` in `app/build.gradle.kts`. (The `cc125a8` commit message's "Media3 mixer shell landed" was an overstatement at the time; the shell has since become the shipped implementation.)
+- The FGS hook the mixer needs is declared and built: `app/src/main/AndroidManifest.xml` declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and the `<service>` element for `StoryPlaybackService`.
+- Mic is explicitly off at the Godot layer: `godot_room/export_presets.cfg` sets `permissions/record_audio=false`. `RECORD_AUDIO` is now declared in the app manifest (M-01 voice Q&A), but Pack 5 (mic/FGS) and Pack 7 (Whisper Q&A input) remain future work — Whisper itself is still unbuilt.
 - The room bridge the mixer will drive already exists: `Contracts.kt:47-54` `VirtualRoomBridge` (`updateVoiceAmplitude(rms)`), backed by the shipped Godot bridge — Packs 2–4, 8 are the build material for wiring the real mixer behind `AudioMixerEngine`.
 
 ### Corrections
@@ -459,7 +463,7 @@ PRs are verified against that workflow only.
 
 ### Decisions for Glenn
 
-- **WO-004 number collision (already open from the audit):** the landed WO-003 doc assigns WO-004 to the 3-bus mixer / `MediaSessionService`, while the GGUF on-device-narration work is also called WO-004. Decide before either lands: renumber GGUF to WO-005, or fold the mixer into the GGUF WO. This set is the mixer's working material, so the decision gates its use.
+- **WO-004 number collision — RESOLVED:** WO-004 is the mixer, WO-005 is the GGUF work; both shipped and on main. This set is the mixer's working material; the decision no longer gates its use.
 
 ---
 
@@ -483,20 +487,20 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- 28 JVM tests exist and pass: commit `cc125a8` message records "28/28 JVM tests". Test deps are declared in `app/build.gradle.kts` (`testImplementation junit:4.13.2`, `kotlinx-coroutines-test:1.9.0`, `sqlite-jdbc:3.46.1.3`, `org.json:20240303`); test sources live under `app/src/test/kotlin/` (verified live).
+- 383 JVM tests exist across 35 test files (verified live at main `d93db6a` by counting `@Test` in every `app/src/test` Kotlin file; spot-checked `Wo003ImportTest` 12, `SchemaInitTest` 8, `Wo007ComicTest` 7) and CI runs them (`testDebugUnitTest`, WO-008). Test deps are declared in `app/build.gradle.kts` (`testImplementation junit:4.13.2`, `kotlinx-coroutines-test:1.9.0`, `sqlite-jdbc:3.46.1.3`, `org.json:20240303`); test sources live under `app/src/test/kotlin/` (verified live).
 - No QA run-file discipline: `docs/qa/` does not exist in the repo (verified live — path lookup fails). Packs 9–10 are the template for adopting one.
-- No device-test CI gates: `.github/workflows/ci.yml` is a single `gates` job (secret-scan grep + schema/manifest validation only). Device gates run manually — B160V legs are recorded in the WO-001/002/003 commit messages, not in CI. Pack 3 covers the ADB device-smoke + CI-gate shape for when that is added.
+- No device-test CI gates: CI now runs the JVM tests and builds the debug APK (WO-008), but device gates still run manually — B160V legs are recorded in the WO commit messages and `docs/evidence/`, not in CI. Pack 3 covers the ADB device-smoke + CI-gate shape for when that is added.
 - Pack 7 fits the spoiler gate: `SpoilerSafeRagEngine` is an interface at `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:35`, implemented by `SqliteFts5RagEngine` with a SQL-level `end_order <= cursor` barrier (WO-001). Golden-set evaluation is the missing piece — no golden JSONL exists in the repo.
 - Pack 2 fits the two-database split: `schema/book_content_v1.sql` + `schema/user_state_v1.sql` are executed verbatim by the JVM tests via sqlite-jdbc.
 
 ### Corrections
 
-- None found in this pass. The audit's "28 JVM tests, no `docs/qa/`, no device-test CI gates" all check out against live code.
+- None found in this pass. The audit's "28 JVM tests" count is superseded (383 now; see Fit above); "no `docs/qa/`" and "no device-test CI gates" still check out against live code.
 
 ### Decisions for Glenn
 
 - Adopt the book's `docs/qa/` run-file discipline (per-run JSON, cf. Pack 10) for JVM + device gates, or keep gate evidence in commit messages / `docs/evidence/` only?
-- Add a CI unit-test job (and later an APK + ADB device-smoke job) per Pack 3, or keep CI at secret-scan + schema validation? This is the same open call as audit flag 2 (README overstates the CI gates).
+- Add an ADB device-smoke job per Pack 3, or keep device gates manual? The CI unit-test + APK jobs landed in WO-008 (audit flag 2 closed for those gates); the device-smoke job is the remaining open call.
 
 ---
 
@@ -524,7 +528,7 @@ PRs are verified against that workflow only.
 - `allowBackup=false`: `app/src/main/AndroidManifest.xml:10` (`android:allowBackup="false"`). Pack 3 covers this directly; the manifest also declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK` (line 6) with no service yet — the mixer WO's surface.
 - SAF storage: WO-003 landed `SafBookImporter` (temp-file streaming SHA-256, content sniffing) behind `BookImporter` — see the `cc125a8` commit message. Pack 3 (scoped storage) and Pack 5 (storage hygiene) are the reference for that surface.
 - 16 KB ELF invariant: `app/build.gradle.kts` sets `useLegacyPackaging = false` and pins Godot `4.7.2.stable` (measured 0x4000 LOAD alignment vs 4 KB in 4.3.0/4.4.1). Pack 7 covers the NDK/ELF hardening behind the pin.
-- Not current fit, future only: no SQLCipher (Pack 5 — repo uses plain AndroidX bundled SQLite `2.5.0`), no BiometricPrompt (Pack 4), no OAuth/Passkeys (Pack 8), no BillingClient/okhttp/Media3 dependency anywhere in `app/build.gradle.kts`.
+- Not current fit, future only: no SQLCipher (Pack 5 — repo uses plain AndroidX bundled SQLite `2.5.0`), no BiometricPrompt (Pack 4), no OAuth/Passkeys (Pack 8), no BillingClient/okhttp dependency in `app/build.gradle.kts`. Media3 IS a dependency now (`androidx.media3:media3-session:1.4.1`, WO-004) — the old "no Media3" clause is stale.
 
 ### Corrections
 
@@ -558,14 +562,14 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- The proxy is a two-endpoint skeleton: `proxy/app/main.py` (verified live) is FastAPI 0.1.0 with Pydantic v2 (`BaseModel`, `Field`), `async def` handlers, and exactly two routes — `GET /v1/health` and `POST /v1/narrate/preview-check`. Pack 1 maps 1:1 to this file.
+- The proxy is a six-route metered service (WO-006, proxy v0.2.0): `proxy/app/main.py` (verified live) is FastAPI with Pydantic v2 (`BaseModel`, `Field`), `async def` handlers, and six routes — `GET /v1/health`, `POST /v1/narrate/preview-check`, `GET /v1/entitlement`, `POST /v1/narrate/stream`, `POST /v1/qa`, `POST /v1/webhooks/play-rtdn`. Pack 1 maps to the file's shape; Packs 2, 6, 7 now have live code to reconcile against (see the Metered Proxy section).
 - Privacy invariant already in code: `main.py` never logs `req.text` — it logs only `char_count` and the first 12 hex chars of the SHA-256 of the text. `NarrateRequest` caps `text` at 600 chars (`max_length=600`) and `voice_profile_id` at 64.
-- Pack 3 fits the unbuilt proxy test story: no proxy tests exist in the repo (no `proxy/tests/`); TestClient overrides are the pattern to use when they are written.
-- Future only, nothing in code yet: no auth, no billing, no quotas, no background jobs, no database in the proxy (Packs 2, 6, 7); no Ollama/LLM call (Pack 8 — the WO-004 narration path will decide what the proxy actually calls).
+- Pack 3 fits the proxy test story: `proxy/tests/` exists (`conftest.py`, `test_proxy.py`) and CI runs `pytest proxy/tests/ -q` (WO-008). TestClient overrides are the pattern in use.
+- Still future only: no request auth, no billing client, no background jobs, no durable database in the proxy (in-memory `EntitlementStore` by design); no Ollama/LLM call (Pack 8 — the WO-005 narration path decides what the proxy actually calls; on-device narration shipped in WO-005, but the proxy still makes no LLM call). Quotas are no longer future: the proxy enforces daily narration/QA caps (see the Metered Proxy section).
 
 ### Corrections
 
-- The proxy has NO streaming today: there is no SSE/generator endpoint in `main.py` — only `/v1/health` and `/v1/narrate/preview-check`, both plain JSON. Do not describe the skeleton as having streaming; Packs 4 and 8 cover streaming for when it is added (the narration WO's 2-sentence prefetch design).
+- The proxy HAS streaming now: `POST /v1/narrate/stream` returns a `StreamingResponse` (audio/L16, 8 KB chunks) — the old "no streaming" correction is stale. Note the shape: chunked PCM download, not SSE; Packs 4 and 8 cover streaming design, and the narration WO's 2-sentence prefetch design is still the open shape for the client side.
 - No other corrections in this pass.
 
 ### Decisions for Glenn
@@ -594,19 +598,19 @@ PRs are verified against that workflow only.
 
 ### Fit
 
-- Live CI is minimal — verified in `.github/workflows/ci.yml` (main `cc125a8`): one job, `gates`, on `ubuntu-latest`, using `actions/checkout@v4`, with exactly two steps — the "Zero-Key APK Secret Scan" grep and "Validate SQLite Schemas & JSON Manifests" (Python `json.load` + `sqlite3` executescript on both schema files and both manifests). No unit-test job, no APK build job.
+- Live CI (verified in `.github/workflows/ci.yml`, main `d93db6a`): one job, `gates`, on `ubuntu-latest`, using `actions/checkout@v4`, with eight steps — the "Zero-Key APK Secret Scan" grep, the Proxy Test Suite (`pytest proxy/tests/`), JDK 21 + Android SDK setup, "JVM Unit Tests + Debug APK" (`gradlew testDebugUnitTest assembleDebug`), the 16 KB ELF Alignment + Godot Pack Gate, the Zero Dead Assets check, and "Validate SQLite Schemas & JSON Manifests" (Python `json.load` + `sqlite3` executescript on both schema files and both manifests). The unit-test and APK jobs landed in WO-008.
 - Pack 2 covers the workflow shape to grow it (matrix, concurrency/cancel-in-progress, paths filters, retention); Pack 3 covers CI security (OIDC, reusable workflows, release triggers) for when the pipeline grows past one job.
 - Pack 5 is directly applicable today: the workflow pins `actions/checkout@v4` — a mutable major-version tag, not a 40-char SHA. Pack 9's gitleaks step is the upgrade path for the current grep-based secret scan.
-- Repo history so far is 4 direct commits on `main`, 0 PRs — Pack 8 (rulesets, squash merge, draft PRs) describes the workflow the handbook-placement PRs themselves will use, not one the repo has practiced yet.
+- Repo history is now PR-driven: 50+ PRs merged (WO-004 through WO-009, GGUF #52, REA Copy-C, handbook placements #31/#50 and the 8 Dec placement run) — Pack 8 (rulesets, squash merge, draft PRs) describes the workflow the repo practices, including the handbook-placement PRs themselves.
 
 ### Corrections
 
-- Do NOT repeat the README's CI claim. `README.md` (layout tree, verified live) says `ci.yml` covers "secret scan, schema, unit tests, APK" — the live workflow runs only the secret-scan grep and the schema/manifest validation. There is no unit-test job and no APK build in CI (the 28 JVM tests exist; CI just doesn't run them). This is audit flag 2.
+- The README's old CI claim ("secret scan, schema, unit tests, APK") was once an overstatement and is now accurate: WO-008 added the unit-test job and the APK build, and the 383 JVM tests run in CI. Audit flag 2 is closed for the JVM/APK gates.
 - No other corrections in this pass.
 
 ### Decisions for Glenn
 
-- Add CI unit-test + APK jobs per Pack 2 (and the audit's flag 2), or keep CI at secret-scan + schema validation?
+- The CI unit-test + APK jobs landed in WO-008 (audit flag 2 closed for those gates). Remaining: SHA-pin Actions (`actions/checkout@<40-char SHA>`, Pack 5) vs keep mutable `@v4` tags?
 - SHA-pin Actions (`actions/checkout@<40-char SHA>`, Pack 5) vs keep mutable `@v4` tags?
 
 ---
@@ -696,7 +700,7 @@ Fit — frame budgets / thermal for the room; lower priority, the room is a ligh
 - Thermal stepdown already exists in code: `app/src/main/kotlin/com/sovereign/storyweaver/godot/ThermalPolicy.kt:12–14` (MODERATE+ → 15 FPS cap, weather particles off; otherwise room default 30 FPS), `:23` / `:25` / `:27` (`STATUS_MODERATE=2`, `DEFAULT_FPS_CAP=30`, `THROTTLED_FPS_CAP=15`), `evaluate()` at `:30–40`.
 - Godot pinned 4.7.2.stable with measured 16 KB alignment: `app/build.gradle.kts:150`, pin rationale at `:140–148`.
 - The blueprint names this book in its reference map: `docs/ARCHITECTURE_BLUEPRINT.md:102–103` ("Existing Reusable Packs").
-- No profiling / frame-budget CI exists in the repo: `.github/workflows/ci.yml:26–61` runs only the secret-scan grep + schema/manifest validation — no unit-test job, no APK build, no perf gate. (README overstates the CI gates; that is the audit's flag 2, not this book.)
+- No profiling / frame-budget CI exists in the repo: `.github/workflows/ci.yml` now runs the JVM tests and builds the debug APK (WO-008), but there is still no perf gate. (The README's old CI claim is fixed by the header note; that was the audit's flag 2, not this book.)
 
 Corrections — drift note (verified, not a book error): no Drive book mentions Godot 4.7.2 (audit's Drive fullText search for "4.7.2" returned zero files), so version specifics in this book are unverified against 4.7.2. WO-002 measured the 4.7.2 AAR directly (`app/build.gradle.kts:140–148`) — trust the measurement, not the book, on 4.7.2-specific embedding detail.
 
@@ -723,14 +727,14 @@ Pack map:
 
 Fit — MediaSessionService FGS + thermal policy for the mixer WO:
 
-- The mixer is interface-only: `app/src/main/kotlin/com/sovereign/storyweaver/domain/Contracts.kt:38–52` (`AudioMixerEngine`), 3-bus `setBusGains(voice, ambience, sfx)` at `:44`. No Media3 dependency, no playback class, no service class anywhere in code — code search for "MediaSessionService" / "Service(" returns 0 hits, and the dependencies block (`app/build.gradle.kts:104–171`) contains no Media3 / ExoPlayer / audio-playback dependency.
-- The FGS permission is declared but no service is built: `app/src/main/AndroidManifest.xml:7` (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`; `FOREGROUND_SERVICE` at `:5`). The manifest's only component is MainActivity — no `<service>` element in the file.
+- The mixer is shipped (WO-004): `audio/ThreeBusAudioMixer.kt` implements `AudioMixerEngine` (`domain/Contracts.kt:38–52`, 3-bus `setBusGains(voice, ambience, sfx)`), backed by `audio/StoryPlaybackService.kt` as a `MediaSessionService` with `androidx.media3:media3-session:1.4.1` in `app/build.gradle.kts`.
+- The FGS permission is declared and the service is built: `app/src/main/AndroidManifest.xml` declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and a `<service android:name=".audio.StoryPlaybackService" android:foregroundServiceType="mediaPlayback">` element.
 - The blueprint promises the service twice, and neither exists yet: `docs/ARCHITECTURE_BLUEPRINT.md:45` ("Audio runs inside an Android `MediaSessionService` foreground service") and `:54` ("`StoryPlaybackService` continues audio seamlessly" when Godot pauses on background).
 - Thermal policy exists and is the live half of this book's fit: `app/src/main/kotlin/com/sovereign/storyweaver/godot/ThermalPolicy.kt:12–14` (MODERATE+ → 15 FPS, particles off), `:23–27`, `evaluate()` at `:30–40`. Book Pack 7 (thermal headroom / shedding ladder) maps to it; Pack 2 (FGS types) maps to the unbuilt service.
 
 Corrections: none found in this pass.
 
-Decisions for Glenn: WO-004 number collision (audit flag 1) — the mixer WO this book serves and the GGUF / on-device-narration WO are both called WO-004. Decide before either lands: renumber GGUF to WO-005, or fold the mixer into the GGUF WO.
+Decisions for Glenn: WO-004 number collision (audit flag 1) — RESOLVED: WO-004 is the mixer, WO-005 is the GGUF work; both shipped and on main.
 
 ---
 
