@@ -177,3 +177,17 @@ Version 2.0 (LICENSE verified live 8 Dec 2026; master, Mihon fork).
   StoryWeaver does not depend on. The vertical slider keeps
   Komikku's rotation trick (graphicsLayer rotationZ + swapped layout
   constraints) verbatim.
+
+---
+
+LAME (https://lame.sourceforge.io), version 3.100, GNU Library
+General Public License, Version 2 (LGPL-2.0-or-later; COPYING
+vendored in third_party/lame/COPYING).
+
+- REA pass-2 copy, REGISTERED separate component — NOT linked, NOT
+  integrated: third_party/lame/ records the component (README +
+  verbatim COPYING) with the integration spec for a future step.
+  No LAME code is in this repo and nothing in the app links to it.
+  Per the LGPL terms and the REA guardrails, LAME may only ever be
+  a separate library (its own CMake target / .so, dynamically
+  linked), never merged into the app's own code.
