@@ -54,10 +54,29 @@ android {
         }
     }
 
+    // Play upload signing: the keystore and its passwords live OUTSIDE the
+    // repo (local.properties is gitignored). When absent, release stays
+    // unsigned (debug builds are unaffected).
+    signingConfigs {
+        val storePath = localProperties.getProperty("STORYWEAVER_UPLOAD_STORE_FILE")
+        val storePass = localProperties.getProperty("STORYWEAVER_UPLOAD_STORE_PASSWORD")
+        val alias = localProperties.getProperty("STORYWEAVER_UPLOAD_KEY_ALIAS")
+        val keyPass = localProperties.getProperty("STORYWEAVER_UPLOAD_KEY_PASSWORD")
+        if (storePath != null && storePass != null && alias != null && keyPass != null) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             // WO-006/WO-010: release proxy endpoint MUST be https (loopback
             // http is debug-only via adb reverse); resolved above from
             // STORYWEAVER_PROXY_URL with a build-time validity check.
