@@ -17,10 +17,18 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Iterator, Protocol
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .auth import (
+    AuthError,
+    AuthenticatedUser,
+    GoogleIdTokenVerifier,
+    GoogleRtdnVerifier,
+    bearer_token,
+)
+from .db import EntitlementRepository, build_repository
 from .entitlements import (
     QUOTA_EXCEEDED,
     TIER_FREE,
@@ -28,6 +36,7 @@ from .entitlements import (
     quota_state,
     uid_hash,
 )
+from .tts_google import voice_tier_for
 
 logger = logging.getLogger("storyweaver.proxy")
 
@@ -92,7 +101,9 @@ def load_voice_profile_ids(explicit_path: str | None = None) -> set[str]:
 
 
 class UpstreamTtsAdapter(Protocol):
-    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
+    def stream_pcm(
+        self, text: str, voice_profile_id: str, style: str, tier: str = "STANDARD"
+    ) -> Iterator[bytes]:
         """Yield 24 kHz mono PCM16LE chunks for one narration sentence."""
         ...
 
@@ -101,7 +112,9 @@ class LocalMockTtsAdapter:
     """Deterministic zero-key speech-envelope PCM (mirrors the Android
     FakeSineNarrationEngine envelope) for CI/local development."""
 
-    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
+    def stream_pcm(
+        self, text: str, voice_profile_id: str, style: str, tier: str = "STANDARD"
+    ) -> Iterator[bytes]:
         words = max(1, len(text.split()))
         total_ms = int(words * 380)
         total_samples = max(1, total_ms * SAMPLE_RATE // 1000)
@@ -126,24 +139,15 @@ class LocalMockTtsAdapter:
             yield bytes(block)
 
 
-class EnvCloudTtsAdapter:
-    """Cloud adapter seam: configured purely by env, never by client keys.
-    Ships unconfigured (503) until a real upstream URL + vendor SDK land."""
-
-    def __init__(self, upstream_url: str | None = None):
-        self.upstream_url = upstream_url or os.environ.get("STORYWEAVER_TTS_UPSTREAM_URL", "")
-
-    def stream_pcm(self, text: str, voice_profile_id: str, style: str) -> Iterator[bytes]:
-        if not self.upstream_url:
-            raise RuntimeError("cloud TTS upstream not configured")
-        raise RuntimeError("cloud TTS adapter not implemented in this build")
-
-
 def build_tts_adapter(explicit=None) -> UpstreamTtsAdapter:
+    """TTS_PROVIDER=google -> Google Cloud TTS; anything else (default mock)
+    keeps LocalMockTtsAdapter for dev/CI (zero keys, zero network)."""
     if explicit is not None:
         return explicit
-    if os.environ.get("STORYWEAVER_TTS_ADAPTER", "local-mock").lower() == "cloud":
-        return EnvCloudTtsAdapter()
+    if os.environ.get("TTS_PROVIDER", "mock").lower() == "google":
+        from .tts_google import GoogleCloudTtsAdapter
+
+        return GoogleCloudTtsAdapter()
     return LocalMockTtsAdapter()
 
 
@@ -214,15 +218,41 @@ def create_app(
     qa_cap: int = 25,
     tts_adapter=None,
     voice_profiles_path: str | None = None,
+    auth_verifier=None,
+    rtdn_verifier=None,
+    repository: EntitlementRepository | None = None,
 ) -> FastAPI:
-    store = EntitlementStore(clock=clock, narration_cap_s=narration_cap_s, qa_cap=qa_cap)
+    store = EntitlementStore(
+        clock=clock,
+        narration_cap_s=narration_cap_s,
+        qa_cap=qa_cap,
+        repository=repository or build_repository(),
+    )
     adapter = build_tts_adapter(tts_adapter)
     voice_ids = load_voice_profile_ids(voice_profiles_path)
     narration_cache: OrderedDict[str, bytes] = OrderedDict()
 
-    app = FastAPI(title="SovereignStoryWeaver Proxy", version="0.2.0")
+    app = FastAPI(title="SovereignStoryWeaver Proxy", version="0.3.0")
     app.state.entitlements = store
     app.state.tts_adapter = adapter
+    # DI seam (M-02): production verifiers talk to Google; pytest injects
+    # deterministic fakes so the suite makes zero network calls.
+    app.state.auth_verifier = auth_verifier or GoogleIdTokenVerifier()
+    app.state.rtdn_verifier = rtdn_verifier or GoogleRtdnVerifier()
+
+    def current_user(request: Request) -> AuthenticatedUser:
+        try:
+            token = bearer_token(request.headers.get("authorization"))
+            return request.app.state.auth_verifier.verify(token)
+        except AuthError as exc:
+            raise HTTPException(status_code=401, detail={"error": "unauthorized"}) from exc
+
+    def require_rtdn_auth(request: Request) -> None:
+        try:
+            token = bearer_token(request.headers.get("authorization"))
+            request.app.state.rtdn_verifier.verify(token)
+        except AuthError as exc:
+            raise HTTPException(status_code=401, detail={"error": "unauthorized"}) from exc
 
     @app.get("/v1/health")
     async def health() -> dict:
@@ -241,28 +271,31 @@ def create_app(
         return {"accepted": True, "char_count": len(req.text), "voice_profile_id": req.voice_profile_id}
 
     @app.get("/v1/entitlement")
-    async def entitlement(uid: str) -> dict:
-        snap = store.snapshot(uid)
-        log_event("entitlement", uid, tier=snap["tier"])
+    async def entitlement(user: AuthenticatedUser = Depends(current_user)) -> dict:
+        # m-15: uid is the durable Google `sub`, never ANDROID_ID.
+        snap = store.snapshot(user.uid)
+        log_event("entitlement", user.uid, tier=snap["tier"])
         return snap
 
     @app.post("/v1/narrate/stream")
-    async def narrate_stream(req: NarrateStreamRequest):
+    async def narrate_stream(
+        req: NarrateStreamRequest, user: AuthenticatedUser = Depends(current_user)
+    ):
         if req.voice_profile_id not in voice_ids:
-            log_event("narrate_reject_unknown_voice", req.uid, char_count=len(req.text))
+            log_event("narrate_reject_unknown_voice", user.uid, char_count=len(req.text))
             raise HTTPException(status_code=400, detail={"error": "unknown_voice"})
-        tier = store.effective_tier(req.uid)
+        tier = store.effective_tier(user.uid)
         if tier == TIER_FREE:
-            log_event("narrate_reject_free", req.uid, char_count=len(req.text), tier=tier)
+            log_event("narrate_reject_free", user.uid, char_count=len(req.text), tier=tier)
             raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
         # m-08: reserve the estimated seconds atomically under the lock BEFORE
         # generation. The old check-then-charge let parallel requests each see
         # quota OK and all charge afterwards, overshooting the daily cap.
         # Charging stays estimate-based (as before); only the race is closed.
         est_seconds = max(1.0, len(req.text) / 15.0)
-        reserved = store.try_charge_narration(req.uid, est_seconds)
+        reserved = store.try_charge_narration(user.uid, est_seconds)
         if reserved is None:
-            log_event("narrate_reject_quota", req.uid, char_count=len(req.text), tier=tier, quota_state=QUOTA_EXCEEDED)
+            log_event("narrate_reject_quota", user.uid, char_count=len(req.text), tier=tier, quota_state=QUOTA_EXCEEDED)
             return JSONResponse(
                 status_code=429,
                 content={"error": "quota_exceeded", "quota_state": QUOTA_EXCEEDED, "tier": tier},
@@ -278,11 +311,11 @@ def create_app(
             pcm = narration_cache[cache_key]
         else:
             try:
-                pcm = b"".join(adapter.stream_pcm(req.text, req.voice_profile_id, req.style))
+                pcm = b"".join(adapter.stream_pcm(req.text, req.voice_profile_id, req.style, voice_tier_for(tier)))
             except RuntimeError:
                 # Upstream failed after reservation: refund, so a 503 costs nothing.
-                store.refund_narration(req.uid, est_seconds)
-                log_event("narrate_upstream_error", req.uid, char_count=len(req.text), tier=tier)
+                store.refund_narration(user.uid, est_seconds)
+                log_event("narrate_upstream_error", user.uid, char_count=len(req.text), tier=tier)
                 raise HTTPException(status_code=503, detail={"error": "upstream_unavailable"})
             if len(pcm) <= 6_000_000:  # bound cache growth (~2 min of audio)
                 narration_cache[cache_key] = pcm
@@ -294,10 +327,10 @@ def create_app(
                     narration_cache.popitem(last=False)
         ttfb_ms = int((time.monotonic() - started) * 1000)
 
-        after = store.snapshot(req.uid)
+        after = store.snapshot(user.uid)
         log_event(
             "narrate",
-            req.uid,
+            user.uid,
             char_count=len(req.text),
             voice_tier=tier,
             ttfb_ms=ttfb_ms,
@@ -321,10 +354,12 @@ def create_app(
         )
 
     @app.post("/v1/qa")
-    async def qa(req: QaRequest):
+    async def qa(
+        req: QaRequest, user: AuthenticatedUser = Depends(current_user)
+    ):
         total_chars = sum(len(e.text) for e in req.excerpts)
         if total_chars > MAX_EXCERPT_CHARS:
-            log_event("qa_reject_excerpt_cap", req.uid, char_count=len(req.question))
+            log_event("qa_reject_excerpt_cap", user.uid, char_count=len(req.question))
             raise HTTPException(status_code=413, detail={"error": "excerpts_too_large"})
         # M-06: the proxy is the trust boundary — verify every excerpt against
         # the cursor BEFORE charging quota. The client already gates excerpts
@@ -332,24 +367,24 @@ def create_app(
         # the (real, one-day) upstream answer from text past the cursor.
         for excerpt in req.excerpts:
             if excerpt.start_order > excerpt.end_order:
-                log_event("qa_reject_excerpt_range", req.uid, char_count=len(req.question))
+                log_event("qa_reject_excerpt_range", user.uid, char_count=len(req.question))
                 raise HTTPException(status_code=400, detail={"error": "invalid_excerpt_range"})
             if excerpt.end_order > req.cursor_order:
-                log_event("qa_reject_excerpt_beyond_cursor", req.uid, char_count=len(req.question))
+                log_event("qa_reject_excerpt_beyond_cursor", user.uid, char_count=len(req.question))
                 raise HTTPException(status_code=400, detail={"error": "excerpt_beyond_cursor"})
-        tier = store.effective_tier(req.uid)
+        tier = store.effective_tier(user.uid)
         if tier == TIER_FREE:
-            log_event("qa_reject_free", req.uid, char_count=len(req.question), tier=tier)
+            log_event("qa_reject_free", user.uid, char_count=len(req.question), tier=tier)
             raise HTTPException(status_code=403, detail={"error": "tier_free", "tier": tier})
         started = time.monotonic()
         spoken_text, cited_orders = _extractive_answer(req.question, req.excerpts)
         # m-09: a refusal costs no turn. Charge only when the mock actually
         # answers; the old order charged before computing the answer.
         if spoken_text == REFUSAL_TEXT:
-            snap = store.snapshot(req.uid)
+            snap = store.snapshot(user.uid)
             log_event(
                 "qa",
-                req.uid,
+                user.uid,
                 char_count=len(req.question),
                 voice_tier=tier,
                 ttfb_ms=int((time.monotonic() - started) * 1000),
@@ -362,9 +397,9 @@ def create_app(
                 "tier": tier,
                 "qa_quota_state": snap["qa_quota_state"],
             }
-        charged = store.try_charge_qa(req.uid)
+        charged = store.try_charge_qa(user.uid)
         if charged is None:
-            log_event("qa_reject_quota", req.uid, char_count=len(req.question), tier=tier, quota_state=QUOTA_EXCEEDED)
+            log_event("qa_reject_quota", user.uid, char_count=len(req.question), tier=tier, quota_state=QUOTA_EXCEEDED)
             return JSONResponse(
                 status_code=429,
                 content={"error": "quota_exceeded", "quota_state": QUOTA_EXCEEDED, "tier": tier},
@@ -372,7 +407,7 @@ def create_app(
         ttfb_ms = int((time.monotonic() - started) * 1000)
         log_event(
             "qa",
-            req.uid,
+            user.uid,
             char_count=len(req.question),
             voice_tier=tier,
             ttfb_ms=ttfb_ms,
@@ -387,7 +422,9 @@ def create_app(
         }
 
     @app.post("/v1/webhooks/play-rtdn")
-    async def play_rtdn(req: RtdnWebhook):
+    async def play_rtdn(
+        req: RtdnWebhook, request: Request, _: None = Depends(require_rtdn_auth)
+    ):
         applied, snap = store.apply_rtdn(req.uid, req.message_id, req.event)
         log_event(
             "rtdn",

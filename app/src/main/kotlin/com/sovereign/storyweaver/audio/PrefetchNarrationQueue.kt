@@ -48,9 +48,14 @@ data class PrefetchedSentence(
  */
 class PrefetchNarrationQueue(
     private val engine: NarrationEngine,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** Look-ahead depth: 1 for metered cloud voices (m-01), 2 for local. */
+    depth: Int = PREFETCH_DEPTH
 ) {
-    private val channel = Channel<PrefetchedSentence>(capacity = PREFETCH_DEPTH)
+    private val channel = Channel<PrefetchedSentence>(capacity = depth.coerceAtLeast(1))
+
+    /** Effective look-ahead capacity (test instrumentation). */
+    val prefetchCapacity: Int = depth.coerceAtLeast(1)
 
     @Volatile
     private var generation = 0

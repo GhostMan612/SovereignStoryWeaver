@@ -63,7 +63,11 @@ interface ProxyApi : NarrationStreamClient, QaClient, EntitlementClient
  * TLS-only endpoints (loopback http allowed for adb-reverse dev).
  * Never logs book text — lengths/counts only.
  */
-class ProxyClient(private val baseUrl: String) : ProxyApi {
+class ProxyClient(
+    private val baseUrl: String,
+    /** WO-010: Google ID token for the proxy; null when signed out. */
+    private val tokenProvider: () -> String? = { null }
+) : ProxyApi {
 
     init {
         require(isSecureOrLoopback(baseUrl)) {
@@ -192,6 +196,10 @@ class ProxyClient(private val baseUrl: String) : ProxyApi {
         conn.connectTimeout = TIMEOUT_MS
         conn.readTimeout = TIMEOUT_MS
         conn.useCaches = false
+        // The token is attached per request, never logged.
+        tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
+            conn.setRequestProperty("Authorization", "Bearer $token")
+        }
         return conn
     }
 

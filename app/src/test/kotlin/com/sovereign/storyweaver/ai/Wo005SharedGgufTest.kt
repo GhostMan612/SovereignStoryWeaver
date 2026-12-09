@@ -432,7 +432,9 @@ class Wo005SharedGgufTest {
     fun suggesterOnMotoGPicksSmallestFittingCatalogModel() {
         val suggestion = SharedModelSuggester.suggest(motoG, emptyList())
         assertTrue(suggestion.fits)
-        assertEquals("Qwen3.5-0.8B", suggestion.catalog?.name)
+        // WO-010 (D-01): the unpinned Qwen3.5-0.8B entry was replaced by the
+        // verified Qwen2.5-1.5B-Instruct pin (still the smallest catalog model).
+        assertEquals("Qwen2.5-1.5B-Instruct", suggestion.catalog?.name)
         assertNull(suggestion.info)
     }
 

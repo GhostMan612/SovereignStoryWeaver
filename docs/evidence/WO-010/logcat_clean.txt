@@ -1,0 +1,1 @@
+No FATAL EXCEPTION / AndroidRuntime E / SQLiteException / OutOfMemoryError / UnsatisfiedLinkError in the last 600 logcat lines after the WO-010 smoke run.

@@ -6,9 +6,51 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import AuthError, AuthenticatedUser
+from app.db import SqliteEntitlementRepository
+from app.entitlements import EntitlementStore
 from app.main import create_app
 
 DAY = 86400
+
+# WO-010: every metered endpoint now requires a Google ID token and the RTDN
+# webhook requires a Pub/Sub OIDC token. Tests inject deterministic verifiers
+# (zero network) and send one valid bearer token through this wrapper.
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+class FakeIdTokenVerifier:
+    def verify(self, token):
+        if token != "test-token":
+            raise AuthError("bad token")
+        return AuthenticatedUser(uid="user-1")
+
+
+class FakeRtdnVerifier:
+    def verify(self, token):
+        if token != "test-token":
+            raise AuthError("bad RTDN token")
+
+
+def make_app(**kwargs):
+    kwargs.setdefault("auth_verifier", FakeIdTokenVerifier())
+    kwargs.setdefault("rtdn_verifier", FakeRtdnVerifier())
+    return create_app(**kwargs)
+
+
+class AuthedClient:
+    """TestClient that attaches the bearer token unless a test overrides it."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def get(self, *args, **kwargs):
+        kwargs.setdefault("headers", AUTH)
+        return self._client.get(*args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        kwargs.setdefault("headers", AUTH)
+        return self._client.post(*args, **kwargs)
 
 
 class FakeClock:
@@ -29,7 +71,7 @@ def clock():
 
 @pytest.fixture()
 def client(clock):
-    return TestClient(create_app(clock=clock))
+    return AuthedClient(TestClient(make_app(clock=clock)))
 
 
 def entitlement(client, uid="user-1"):
@@ -61,7 +103,7 @@ def test_trial_counts_down_and_expires(clock, client):
 
 def test_quota_transitions_ok_warn_exceeded(clock):
     # Tiny cap (10 s of narration) so a few short utterances cross thresholds.
-    client = TestClient(create_app(clock=clock, narration_cap_s=10.0))
+    client = AuthedClient(TestClient(make_app(clock=clock, narration_cap_s=10.0)))
     entitlement(client)  # start trial
 
     def narrate(text):
@@ -89,7 +131,7 @@ def test_quota_transitions_ok_warn_exceeded(clock):
 @pytest.mark.parametrize("days,expected", [(8, "WARN_80"), (9, "OK")])
 def test_quota_warn_band(days, expected, clock):
     # WARN_80 begins at >=80% of cap; verify via direct charge sizes instead:
-    client = TestClient(create_app(clock=clock, narration_cap_s=10.0))
+    client = AuthedClient(TestClient(make_app(clock=clock, narration_cap_s=10.0)))
     entitlement(client)
     # 60 chars ≈ 4 s (40%) then 45 chars ≈ 3 s (70%) then 30 chars ≈ 2 s (90%)
     for text in ("a" * 60, "b" * 45):
@@ -303,7 +345,7 @@ def test_logs_are_redacted(caplog, client):
 
 
 def test_qa_daily_cap(clock):
-    client = TestClient(create_app(clock=clock, qa_cap=2))
+    client = AuthedClient(TestClient(make_app(clock=clock, qa_cap=2)))
     entitlement(client)
     payload = {
         "uid": "user-1",
@@ -390,7 +432,7 @@ def test_narration_reservation_never_overshoots_cap(clock):
 def test_narration_cache_evicts_lru(clock):
     # m-07: the cache is bounded (128 entries) — after 130 distinct texts
     # the earliest entry is evicted while the latest is still a hit.
-    big_cap = TestClient(create_app(clock=clock, narration_cap_s=100_000.0))
+    big_cap = AuthedClient(TestClient(make_app(clock=clock, narration_cap_s=100_000.0)))
     entitlement(big_cap)
 
     def narrate(i):
@@ -410,3 +452,126 @@ def test_narration_cache_evicts_lru(clock):
     # Earliest entry evicted (miss); latest entry still cached (hit).
     assert narrate(0).headers["X-Cache-Hit"] == "false"
     assert narrate(129).headers["X-Cache-Hit"] == "true"
+
+# ---------------------------------------------------------------------------
+# WO-010: Google auth, durable store, Google TTS adapter
+# ---------------------------------------------------------------------------
+
+
+def test_metered_endpoints_require_google_id_token(clock):
+    raw = TestClient(make_app(clock=clock))
+    # Missing header -> 401.
+    assert raw.get("/v1/entitlement").status_code == 401
+    # Malformed header -> 401.
+    assert raw.get(
+        "/v1/entitlement", headers={"Authorization": "Basic abc"}
+    ).status_code == 401
+    # Present but unverifiable token -> 401 (verifier rejects).
+    assert raw.get(
+        "/v1/entitlement", headers={"Authorization": "Bearer nope"}
+    ).status_code == 401
+    # Verified token -> 200, and the uid comes from the token, not the query.
+    ok = raw.get("/v1/entitlement", headers=AUTH)
+    assert ok.status_code == 200
+    assert ok.json()["tier"] == "TRIAL_ACTIVE"
+
+
+def test_rtdn_requires_oidc_token(clock):
+    raw = TestClient(make_app(clock=clock))
+    body = {"message_id": "msg-rtdn", "uid": "user-1", "event": "SUBSCRIBED"}
+    assert raw.post("/v1/webhooks/play-rtdn", json=body).status_code == 401
+    assert raw.post(
+        "/v1/webhooks/play-rtdn", json=body,
+        headers={"Authorization": "Bearer forged"},
+    ).status_code == 401
+    assert raw.post(
+        "/v1/webhooks/play-rtdn", json=body, headers=AUTH
+    ).status_code == 200
+
+
+def test_entitlement_state_survives_restart(tmp_path, clock):
+    path = str(tmp_path / "entitlements.sqlite")
+    repo1 = SqliteEntitlementRepository(path)
+    store1 = EntitlementStore(clock=clock, repository=repo1)
+    store1.snapshot("user-1")  # starts the 10-day trial
+    assert store1.try_charge_narration("user-1", 30.0) is not None
+    store1.snapshot("user-2")
+    store1.apply_rtdn("user-2", "msg-9", "SUBSCRIBED")
+    repo1.close()
+
+    # "Restart": a new repository + store over the same database file.
+    repo2 = SqliteEntitlementRepository(path)
+    store2 = EntitlementStore(clock=clock, repository=repo2)
+    snap = store2.snapshot("user-1")
+    assert snap["trial_days_remaining"] == 10  # trial window survived
+    assert snap["narration_seconds_used_today"] == 30.0  # quota survived
+    assert store2.snapshot("user-2")["tier"] == "PREMIUM_ACTIVE"  # RTDN tier survived
+    applied, _ = store2.apply_rtdn("user-2", "msg-9", "SUBSCRIBED")
+    assert applied is False  # RTDN dedupe survived
+    repo2.close()
+
+
+def test_google_tts_maps_voice_and_requests_24k_linear16():
+    from app.tts_google import GoogleCloudTtsAdapter
+
+    calls = {}
+
+    class FakeClient:
+        def synthesize_speech(self, input, voice, audio_config):
+            calls["input"] = input
+            calls["voice"] = voice
+            calls["audio"] = audio_config
+
+            class Response:
+                audio_content = b"\x01\x00" * 100
+
+            return Response()
+
+    adapter = GoogleCloudTtsAdapter(client=FakeClient())
+    pcm = b"".join(
+        adapter.stream_pcm("Hello there.", "narrator_warm_baritone", "CALM", "STANDARD")
+    )
+    assert pcm == b"\x01\x00" * 100
+    assert calls["input"].text == "Hello there."
+    assert calls["voice"].language_code == "en-US"
+    assert calls["voice"].name == "en-US-Neural2-D"
+    assert calls["audio"].sample_rate_hertz == 24000
+    # ULTRA entitlement unlocks the expressive voice for the same profile.
+    ultra = GoogleCloudTtsAdapter(client=FakeClient())
+    assert ultra.voice_for("narrator_warm_baritone", "ULTRA") == (
+        "en-US", "en-US-Chirp3-HD-Charon"
+    )
+
+
+def test_free_tier_never_calls_tts_upstream(clock):
+    # FREE_READER means zero network: the tier gate must run before any
+    # upstream adapter call (no cloud TTS spend for expired trials).
+    calls = []
+
+    class ExplodingAdapter:
+        def stream_pcm(self, text, voice_profile_id, style, tier="STANDARD"):
+            calls.append(text)
+            raise AssertionError("FREE_READER must never reach the TTS upstream")
+
+    client = AuthedClient(TestClient(make_app(clock=clock, tts_adapter=ExplodingAdapter())))
+    client.get("/v1/entitlement")
+    clock.advance_days(11)  # trial expired -> FREE_READER
+    r = client.post(
+        "/v1/narrate/stream",
+        json={
+            "uid": "ignored",
+            "text": "Hello there friend.",
+            "voice_profile_id": "narrator_warm_baritone",
+        },
+    )
+    assert r.status_code == 403
+    assert calls == []
+
+
+def test_auth_tokens_never_reach_logs(caplog, client):
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="storyweaver.proxy"):
+        client.get("/v1/entitlement")
+    assert "test-token" not in caplog.text
+    assert "Bearer" not in caplog.text

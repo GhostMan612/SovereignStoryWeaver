@@ -34,8 +34,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
@@ -46,6 +48,8 @@ import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.ai.GgufModelManager
 import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
+import com.sovereign.storyweaver.auth.GoogleSignIn
+import com.sovereign.storyweaver.auth.SessionStore
 import com.sovereign.storyweaver.data.BubbleRect
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
@@ -125,6 +129,7 @@ class MainActivity : FragmentActivity() {
 
     @Volatile private var comicPrefetchRunning: Boolean = false
     private lateinit var installUidStr: String
+    private lateinit var sessionStore: SessionStore
 
     // Compose mirrors for the orb/QA flow (WO-006), updated via SideEffect.
     @Volatile private var currentBookIdField: String = ""
@@ -163,11 +168,15 @@ class MainActivity : FragmentActivity() {
             pageStore = pageStore
         )
         installUidStr = InstallUid.get(applicationContext)
-        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL)
+        sessionStore = SessionStore(applicationContext)
+        // m-15/WO-010: once signed in, the durable Google `sub` keys state
+        // (the proxy derives it from the verified token regardless).
+        val durableUid = { sessionStore.subject() ?: installUidStr }
+        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL) { sessionStore.idToken() }
         entitlementProvider = ProxyEntitlementProvider(
             client = proxyClient,
             userStateDb = databases.userStateDatabase,
-            uidProvider = { installUidStr }
+            uidProvider = durableUid
         )
         val qaContexts = object : QaContextSource {
             override suspend fun searchUpToCursor(
@@ -182,7 +191,7 @@ class MainActivity : FragmentActivity() {
             contexts = qaContexts,
             qaClient = proxyClient,
             entitlement = entitlementProvider,
-            uidProvider = { installUidStr },
+            uidProvider = durableUid,
             futureEntities = { bookId, cursor ->
                 databases.bookContentDatabase.futureEntityNames(bookId, cursor)
             }
@@ -251,6 +260,10 @@ class MainActivity : FragmentActivity() {
                     var minimalMode by remember { mutableStateOf(false) }
                     var presetKey by remember { mutableStateOf("cozy_hearth") }
                     var showSettings by remember { mutableStateOf(false) }
+                    // WO-010: optional sign-in; the free reader never prompts.
+                    var signedInEmail by remember { mutableStateOf(sessionStore.signedInEmail()) }
+                    val signInScope = rememberCoroutineScope()
+                    val signInContext = LocalContext.current
                     var storagePrefs by remember { mutableStateOf(UserStateRepository.StoragePrefs()) }
                     // D5 theme wiring (L-05): reader theme profiles live in
                     // user_state.db preference rows via ThemePrefs; the
@@ -935,6 +948,28 @@ class MainActivity : FragmentActivity() {
                                 applyPreset(preset)
                             },
                             onDismiss = { showSettings = false },
+                            signedInEmail = signedInEmail,
+                            signInAvailable = BuildConfig.GOOGLE_OAUTH_CLIENT_ID.isNotBlank(),
+                            onSignIn = {
+                                signInScope.launch {
+                                    GoogleSignIn(
+                                        signInContext,
+                                        BuildConfig.GOOGLE_OAUTH_CLIENT_ID
+                                    ).signIn()
+                                        .onSuccess { user ->
+                                            sessionStore.save(user)
+                                            signedInEmail = user.email
+                                        }
+                                        .onFailure { error ->
+                                            // Never log the token or its claims.
+                                            Log.w(TAG, "Google sign-in failed: ${error.javaClass.simpleName}")
+                                        }
+                                }
+                            },
+                            onSignOut = {
+                                sessionStore.clear()
+                                signedInEmail = null
+                            },
                             voiceGain = mixerGains.voice,
                             ambienceGain = mixerGains.ambience,
                             sfxGain = mixerGains.sfx,

@@ -77,6 +77,12 @@ fun RoomSettingsSheet(
     onThemeProfileSelected: (ReadingThemeProfile) -> Unit = {},
     onTypographyChange: (TypographySettings) -> Unit = {},
     onFooterSettingsChange: (FooterSettings) -> Unit = {},
+    // WO-010: optional Google Sign-In. The free reader never sees a prompt;
+    // the row only appears when sign-in is configured (client id present).
+    signedInEmail: String? = null,
+    signInAvailable: Boolean = false,
+    onSignIn: () -> Unit = {},
+    onSignOut: () -> Unit = {},
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -295,6 +301,34 @@ fun RoomSettingsSheet(
                 "On Free Reader the onscreen reader, bookmarks, notes and room stay fully unlocked.",
                 style = MaterialTheme.typography.bodySmall
             )
+            if (signedInEmail != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Signed in", style = MaterialTheme.typography.titleSmall)
+                        Text(signedInEmail, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = onSignOut) { Text("Sign out") }
+                }
+            } else if (signInAvailable) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Google account", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Optional: only needed for the 10-day trial and cloud voice/Q&A. Reading stays free and prompt-free.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    TextButton(onClick = onSignIn) { Text("Sign in") }
+                }
+            }
             if (showDebugTrialToggle) {
                 Row(
                     Modifier.fillMaxWidth(),

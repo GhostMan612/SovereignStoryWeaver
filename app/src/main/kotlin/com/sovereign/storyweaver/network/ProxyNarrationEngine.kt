@@ -27,6 +27,10 @@ class ProxyNarrationEngine(
 
     override val providerId: String = "proxy-stream"
 
+    // m-01/WO-010: metered cloud TTS renders only one sentence ahead; local
+    // engines keep the two-sentence look-ahead.
+    override val prefetchDepth: Int = 1
+
     override fun synthesizeStream(cue: DirectedSentence): Flow<VoiceEvent> = channelFlow {
         if (entitlement.tier.value == EntitlementTier.FREE_READER) {
             fallback.synthesizeStream(cue).collect { event -> send(event) }

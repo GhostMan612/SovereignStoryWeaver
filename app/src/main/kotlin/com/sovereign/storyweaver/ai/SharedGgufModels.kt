@@ -113,14 +113,18 @@ data class SharedCatalogEntry(
 /** Recommended models (spec §1). Hashes/URLs are pinned only from a verified publisher source. */
 object SharedModelCatalog {
     val entries: List<SharedCatalogEntry> = listOf(
-        // Qwen3.5-0.8B: UNVERIFIED — empty on purpose, never invent a hash.
-        // The publisher (Qwen) ships SafeTensors only: Qwen/Qwen3.5-0.8B
-        // (checked 2026-12-06 via the HF tree API — no .gguf in the repo).
-        // Every GGUF build is a community quant with its own bytes and hash
-        // (axteam, bartowski, daniloreddy, ...), so no single publisher hash
-        // exists to pin. Fill this in only once Glenn picks one publisher
-        // build to pin, with its source URL and the date checked.
-        SharedCatalogEntry("Qwen3.5-0.8B", "qwen3.5-0.8b-q4_k_m.gguf", 0.8, "Q4_K_M", 596_000_000, "", null),
+        // Qwen2.5-1.5B-Instruct Q4_K_M - VERIFIED 2026-12-08 (WO-010, D-01)
+        // from the publisher repo bartowski/Qwen2.5-1.5B-Instruct-GGUF, file
+        // Qwen2.5-1.5B-Instruct-Q4_K_M.gguf, 986,048,768 bytes, HF LFS oid
+        // (SHA-256) via
+        // https://huggingface.co/api/models/bartowski/Qwen2.5-1.5B-Instruct-GGUF/tree/main.
+        // Glenn's WO-010 decision replaced the unpinned Qwen3.5-0.8B entry.
+        SharedCatalogEntry(
+            "Qwen2.5-1.5B-Instruct", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1.5, "Q4_K_M",
+            986_048_768,
+            "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
+        ),
         // LFM3-1.7B Q4_K_M — VERIFIED 2026-12-06 from the publisher repo
         // LiquidAI/LFM3-1.7B-GGUF (the official Liquid AI build), file
         // LFM3-1.7B-Q4_K_M.gguf, 1,099,627,808 bytes, HF LFS oid (SHA-256)

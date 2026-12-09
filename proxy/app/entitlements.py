@@ -1,4 +1,4 @@
-"""Server-side entitlement & 10-day trial state machine (WO-006).
+"""Server-side entitlement & 10-day trial state machine (WO-006, durability WO-010).
 
 Authoritative tiers: FREE_READER / TRIAL_ACTIVE / PREMIUM_ACTIVE / GRACE_PERIOD.
 Trial: 10 days from first sight of a uid, then FREE_READER. Daily caps:
@@ -6,15 +6,23 @@ Trial: 10 days from first sight of a uid, then FREE_READER. Daily caps:
 Google Play RTDN events are idempotent, deduplicated by message_id.
 
 Privacy: records are keyed by sha256(uid)[:16]; raw uids are never stored.
-This store is in-memory by design for the metered-proxy skeleton (single
-replica dev/CI); the interface is the seam for a durable backing store.
+
+Durability (WO-010, M-03): state lives behind an [EntitlementRepository]
+(see db.py). The default is in-memory for dev/CI; production uses PostgreSQL
+(DATABASE_URL) so trial windows, quota counters and RTDN dedupe survive
+restarts and replicas. Quota increments are atomic in the SQL engines.
 """
 
 import hashlib
 import math
 import threading
 import time
-from dataclasses import dataclass, field
+
+from .db import (
+    EntitlementRecord,
+    EntitlementRepository,
+    InMemoryEntitlementRepository,
+)
 
 TIER_FREE = "FREE_READER"
 TIER_TRIAL = "TRIAL_ACTIVE"
@@ -47,27 +55,18 @@ def quota_state(used: float, cap: float) -> str:
     return QUOTA_OK
 
 
-@dataclass
-class EntitlementRecord:
-    stored_tier: str = TIER_TRIAL
-    trial_started_at: float = 0.0
-    grace_until: float = 0.0
-    narration_seconds_by_day: dict = field(default_factory=dict)
-    qa_turns_by_day: dict = field(default_factory=dict)
-    seen_message_ids: set = field(default_factory=set)
-
-
 class EntitlementStore:
     def __init__(
         self,
         clock=None,
         narration_cap_s: float = DEFAULT_NARRATION_CAP_S,
         qa_cap: int = DEFAULT_QA_CAP,
+        repository: EntitlementRepository | None = None,
     ):
         self._clock = clock or time.time
         self.narration_cap_s = float(narration_cap_s)
         self.qa_cap = int(qa_cap)
-        self._records: dict[str, EntitlementRecord] = {}
+        self._repo = repository or InMemoryEntitlementRepository()
         self._lock = threading.Lock()
 
     # -- internals ------------------------------------------------------
@@ -76,14 +75,7 @@ class EntitlementStore:
 
     def _record(self, uid: str) -> tuple[str, EntitlementRecord]:
         key = uid_hash(uid)
-        rec = self._records.get(key)
-        if rec is None:
-            rec = EntitlementRecord(
-                stored_tier=TIER_TRIAL,
-                trial_started_at=self._clock(),
-            )
-            self._records[key] = rec
-        return key, rec
+        return key, self._repo.get_or_create(key, self._clock())
 
     def _effective_tier(self, rec: EntitlementRecord, now: float) -> str:
         if rec.stored_tier == TIER_PREMIUM:
@@ -136,56 +128,57 @@ class EntitlementStore:
             return self._effective_tier(rec, self._clock())
 
     def charge_narration(self, uid: str, seconds: float) -> dict:
-        """Charge narration seconds; caller checks the cap before calling."""
+        """Charge narration seconds without a cap check (legacy caller)."""
         with self._lock:
-            key, rec = self._record(uid)
-            today = self._today(self._clock())
-            rec.narration_seconds_by_day[today] = (
-                float(rec.narration_seconds_by_day.get(today, 0.0)) + float(seconds)
+            key, _ = self._record(uid)
+            self._repo.try_add_narration(
+                key, self._today(self._clock()), float(seconds), float("inf")
             )
+            rec = self._repo.get_or_create(key, self._clock())
             return self._snapshot_locked(key, rec)
 
     def try_charge_narration(self, uid: str, seconds: float) -> dict | None:
         """Atomically reserve narration seconds if the reservation stays under
         the daily cap; None when it would exceed the cap (m-08: the old
-        check-then-charge let parallel requests overshoot)."""
+        check-then-charge let parallel requests overshoot). Atomicity now
+        spans processes in the SQL repositories (row lock / single writer)."""
         with self._lock:
-            key, rec = self._record(uid)
-            today = self._today(self._clock())
-            used = float(rec.narration_seconds_by_day.get(today, 0.0))
-            if used + float(seconds) > self.narration_cap_s:
+            key, _ = self._record(uid)
+            day = self._today(self._clock())
+            if not self._repo.try_add_narration(key, day, float(seconds), self.narration_cap_s):
                 return None
-            rec.narration_seconds_by_day[today] = used + float(seconds)
+            rec = self._repo.get_or_create(key, self._clock())
             return self._snapshot_locked(key, rec)
 
     def refund_narration(self, uid: str, seconds: float) -> dict:
         """Return previously reserved narration seconds (e.g. the upstream
         failed after reservation, so no audio was delivered). Floors at zero."""
         with self._lock:
-            key, rec = self._record(uid)
-            today = self._today(self._clock())
-            used = float(rec.narration_seconds_by_day.get(today, 0.0))
-            rec.narration_seconds_by_day[today] = max(0.0, used - float(seconds))
+            key, _ = self._record(uid)
+            self._repo.refund_narration(key, self._today(self._clock()), float(seconds))
+            rec = self._repo.get_or_create(key, self._clock())
             return self._snapshot_locked(key, rec)
 
     def try_charge_qa(self, uid: str) -> dict | None:
         """Charge one Q&A turn if under cap; None when the cap is exhausted."""
         with self._lock:
-            key, rec = self._record(uid)
-            today = self._today(self._clock())
-            used = int(rec.qa_turns_by_day.get(today, 0))
-            if used >= self.qa_cap:
+            key, _ = self._record(uid)
+            day = self._today(self._clock())
+            if not self._repo.try_add_qa(key, day, self.qa_cap):
                 return None
-            rec.qa_turns_by_day[today] = used + 1
+            rec = self._repo.get_or_create(key, self._clock())
             return self._snapshot_locked(key, rec)
 
     def apply_rtdn(self, uid: str, message_id: str, event: str) -> tuple[bool, dict]:
         """Idempotent RTDN application. Returns (applied, snapshot)."""
         with self._lock:
-            key, rec = self._record(uid)
-            if message_id in rec.seen_message_ids:
+            key, _ = self._record(uid)
+            # The unique (uid_hash, message_id) row is the dedupe authority;
+            # SQL repositories resolve retries atomically on insert conflict.
+            if not self._repo.mark_rtdn_seen(key, message_id):
+                rec = self._repo.get_or_create(key, self._clock())
                 return False, self._snapshot_locked(key, rec)
-            rec.seen_message_ids.add(message_id)
+            rec = self._repo.get_or_create(key, self._clock())
             now = self._clock()
             normalized = event.upper()
             if normalized in ("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIBED", "RENEWED", "ACTIVE"):
@@ -198,4 +191,5 @@ class EntitlementStore:
                 rec.grace_until = now + GRACE_DAYS * SECONDS_PER_DAY
             elif normalized in ("EXPIRED", "REVOKED", "SUBSCRIPTION_STATE_EXPIRED"):
                 rec.stored_tier = TIER_FREE
+            self._repo.save(key, rec)
             return True, self._snapshot_locked(key, rec)

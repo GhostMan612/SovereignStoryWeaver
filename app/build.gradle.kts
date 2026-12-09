@@ -1,8 +1,32 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// WO-010 (M-05): the release proxy endpoint is configuration, never a
+// committed placeholder. Resolution order: Gradle property, local.properties,
+// environment variable, then a documented clean HTTPS placeholder. A value
+// that is non-HTTPS or still uses .invalid fails the build.
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
+fun configuredValue(name: String): String? =
+    providers.gradleProperty(name).orNull
+        ?: localProperties.getProperty(name)
+        ?: providers.environmentVariable(name).orNull
+
+val releaseProxyUrl = configuredValue("STORYWEAVER_PROXY_URL")
+    ?: "https://proxy.sovereignstoryweaver.example"
+require(releaseProxyUrl.startsWith("https://") && !releaseProxyUrl.contains(".invalid")) {
+    "STORYWEAVER_PROXY_URL must be an https URL and must not use the .invalid placeholder: $releaseProxyUrl"
+}
+// Optional: the Google OAuth client id for Credential Manager sign-in. Empty
+// keeps the free reader fully usable with no sign-in prompt at all.
+val googleOauthClientId = configuredValue("GOOGLE_OAUTH_CLIENT_ID") ?: ""
 
 android {
     namespace = "com.sovereign.storyweaver"
@@ -22,6 +46,9 @@ android {
         // WO-006: debug/local-dev proxy endpoint (adb reverse tcp:8080). The
         // client refuses non-loopback http at runtime (TLS-only rule).
         buildConfigField("String", "PROXY_BASE_URL", "\"http://127.0.0.1:8080\"")
+        // WO-010: empty means sign-in is unavailable and the free reader
+        // never prompts (the sign-in UI is hidden).
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleOauthClientId\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -31,9 +58,10 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // WO-006: release proxy endpoint MUST be https (loopback http is
-            // debug-only via adb reverse). Placeholder until a real domain exists.
-            buildConfigField("String", "PROXY_BASE_URL", "\"https://proxy.sovereignstoryweaver.invalid\"")
+            // WO-006/WO-010: release proxy endpoint MUST be https (loopback
+            // http is debug-only via adb reverse); resolved above from
+            // STORYWEAVER_PROXY_URL with a build-time validity check.
+            buildConfigField("String", "PROXY_BASE_URL", "\"$releaseProxyUrl\"")
         }
     }
     buildFeatures {
@@ -133,6 +161,12 @@ dependencies {
     // WO-007: on-device speech-bubble OCR (ML Kit bundled models; runtime in
     // Play services — AAR itself ships no native libs, ELF gate unaffected).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // WO-010 (m-15): optional Google Sign-In through Credential Manager. The
+    // free reader never triggers it; the UI is hidden unless a client id is
+    // configured. Pure JVM/AndroidX libs, no native libs.
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

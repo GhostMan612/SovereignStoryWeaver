@@ -35,6 +35,13 @@ const val NARRATOR_VOICE_PROFILE_ID = "narrator_warm_baritone"
 
 interface NarrationEngine {
     val providerId: String
+
+    /**
+     * Sentences rendered ahead of playback. Metered cloud voices use 1
+     * (WO-010 m-01: rapid skips must not burn paid TTS quota); local/free
+     * engines keep 2.
+     */
+    val prefetchDepth: Int get() = 2
     fun synthesizeStream(cue: DirectedSentence): Flow<VoiceEvent>
     suspend fun cancelActive()
 }

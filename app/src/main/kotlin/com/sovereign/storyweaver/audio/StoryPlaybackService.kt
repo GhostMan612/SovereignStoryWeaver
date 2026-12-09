@@ -164,8 +164,10 @@ class StoryPlaybackService : MediaSessionService() {
 
         mixer = ThreeBusAudioMixer()
         ttsEngine = AndroidLocalTtsNarrationEngine(applicationContext, ttsTempDir)
-        val installUid = InstallUid.get(applicationContext)
-        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL)
+        val sessionStore = com.sovereign.storyweaver.auth.SessionStore(applicationContext)
+        val installUid = sessionStore.subject()
+            ?: InstallUid.get(applicationContext)
+        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL) { sessionStore.idToken() }
         entitlementProvider = ProxyEntitlementProvider(
             client = proxyClient,
             userStateDb = databases.userStateDatabase,
@@ -184,7 +186,8 @@ class StoryPlaybackService : MediaSessionService() {
                 plainEngine = ttsEngine
             )
         )
-        prefetchQueue = PrefetchNarrationQueue(narrationEngine, scope)
+        // m-01: metered cloud TTS prefetches 1 sentence ahead, local 2.
+        prefetchQueue = PrefetchNarrationQueue(narrationEngine, scope, narrationEngine.prefetchDepth)
         director = RuleBasedMoodDirector(databases.bookContentDatabase)
 
         player = MixerPlayer(Looper.getMainLooper())
