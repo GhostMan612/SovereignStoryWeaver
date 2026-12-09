@@ -43,3 +43,8 @@ Executed 8 Dec 2026 on `C:\SovereignStoryWeaver`, `JAVA_HOME=C:\Users\612co\.jdk
 - **Cloud TTS live call**: needs Google credentials; adapter payload/voice
   mapping is tested with a mocked client. `TTS_PROVIDER=mock` remains the
   dev/CI default.
+
+## Moto G leg (added 9 Dec 2026)
+
+- **Moto G 2025 (`ZT4222BMWN`)** attached later: signed-release build installed, cold launch clean, WO-009 logo splash renders (`moto_g_release_splash.png`), clean logcat. The device was in personal use (another app took the foreground afterwards), so only the launch leg was captured.
+
