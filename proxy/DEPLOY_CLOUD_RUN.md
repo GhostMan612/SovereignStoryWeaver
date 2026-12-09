@@ -68,3 +68,24 @@ still rejects requests without a valid ID token (401).
 - Configure the Pub/Sub push subscription to the deployed
   `/v1/webhooks/play-rtdn` endpoint with the OIDC token above.
 - Verify: `curl -s https://SERVICE/v1/health`.
+- Verify auth is actually enforced:
+  `curl -i https://SERVICE/v1/entitlement` -> `401` (unsigned),
+  `curl -i -X POST https://SERVICE/v1/webhooks/play-rtdn -d '{}'` -> `401`
+  (unsigned RTDN).
+
+## 6. Common deploy-script mistakes (checked against the code)
+
+- **Env var name:** the RTDN verifier reads exactly
+  `RTDN_SERVICE_ACCOUNT_EMAIL` (`proxy/app/auth.py`). A script that sets
+  `RTDN_PUBSUB_SERVICE_ACCOUNT` (or any other spelling) leaves the push
+  identity unconfigured, so every RTDN push is rejected 401.
+- **Build context:** `proxy/Dockerfile` must be built from the **repository
+  root** (`gcloud builds submit --file proxy/Dockerfile .`), because it
+  copies `proxy/app` and `manifests/voice_profiles.json`. `gcloud run deploy
+  --source proxy/` builds with the wrong context and fails.
+- **Migration:** run `proxy/migrations/001_entitlements.sql` against the
+  database *before* the first request; a commented-out migration leaves the
+  service running against an empty schema (500s on the first metered call).
+- **Idempotency:** `gcloud iam service-accounts create` / `gcloud secrets
+  create` fail on re-run; check-then-create (or `|| true` plus
+  `gcloud secrets versions add`) for repeatable deploys.
