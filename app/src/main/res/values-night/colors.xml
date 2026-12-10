@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- WO-009 splash: cold-start background, night variant. The value is
-         the Night reading-profile background (#121212,
-         ReadingThemeProfiles.NIGHT). StoryWeaver has no red-light mode, so
-         there is no red-light variant to define here — see
-         docs/work_orders/WO-009_Splash_Screen.md. -->
-    <color name="splash_background">#121212</color>
-</resources>

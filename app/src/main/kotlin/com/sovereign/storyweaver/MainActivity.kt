@@ -86,8 +86,6 @@ import com.sovereign.storyweaver.ui.LibraryScreen
 import com.sovereign.storyweaver.ui.ModelsScreen
 import com.sovereign.storyweaver.ui.ReaderScreen
 import com.sovereign.storyweaver.ui.RoomSettingsSheet
-import com.sovereign.storyweaver.ui.SplashScreen
-import com.sovereign.storyweaver.ui.SplashTiming
 import com.sovereign.storyweaver.ui.StorageOnboardingState
 import com.sovereign.storyweaver.ui.StorageOnboardingStep
 import com.sovereign.storyweaver.ui.ThemePrefs
@@ -228,10 +226,6 @@ class MainActivity : FragmentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var loading by remember { mutableStateOf(true) }
-                    // WO-009 splash: elapsed time since the launch screen
-                    // first composed; SplashTiming bounds it to seconds.
-                    var splashElapsedMs by remember { mutableStateOf(0L) }
-                    val splashStartedAtMs = remember { SystemClock.uptimeMillis() }
                     var title by remember { mutableStateOf("SovereignStoryWeaver") }
                     var libraryBooks by remember { mutableStateOf<List<LibraryBook>>(emptyList()) }
                     var showLibrary by remember { mutableStateOf(false) }
@@ -692,16 +686,6 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    // WO-009 splash: tick the splash clock until the splash
-                    // can no longer show, so the ticker never outlives the
-                    // launch screen.
-                    LaunchedEffect(Unit) {
-                        while (splashElapsedMs < SplashTiming.MAX_SPLASH_MS) {
-                            delay(100)
-                            splashElapsedMs = SystemClock.uptimeMillis() - splashStartedAtMs
-                        }
-                    }
-
                     // GGUF Models screen: refresh the scan each time it opens
                     // (grant recovery + folder state are re-checked there).
                     LaunchedEffect(showModels) {
@@ -758,9 +742,10 @@ class MainActivity : FragmentActivity() {
                         }
 
                         when {
-                            SplashTiming.shouldShowSplash(loading, splashElapsedMs) -> SplashScreen(
-                                elapsedMs = splashElapsedMs,
-                                modifier = Modifier.fillMaxSize()
+                            loading -> Text(
+                                "Loading seed book…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(24.dp)
                             )
 
                             showModels -> ModelsScreen(

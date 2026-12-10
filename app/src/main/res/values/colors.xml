@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- WO-009 splash: cold-start background, day variant. The value is the
-         Day reading-profile paper (#FDF6E3, ReadingThemeProfiles.DAY), not
-         white — cold start must never show a plain white/black screen.
-         Night variant lives in values-night/colors.xml. -->
-    <color name="splash_background">#FDF6E3</color>
-</resources>
