@@ -83,6 +83,10 @@ fun RoomSettingsSheet(
     signInAvailable: Boolean = false,
     onSignIn: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    // Listen mode (Copy-B3): sleep timer, stops at a sentence boundary.
+    sleepTimerLabel: String? = null,
+    onSleepTimerSelected: (Int) -> Unit = {},
+    onSleepTimerOff: () -> Unit = {},
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -384,6 +388,24 @@ fun RoomSettingsSheet(
                     )
                 }
                 Switch(checked = nightMode, onCheckedChange = onNightModeChange)
+            }
+
+            Column(Modifier.fillMaxWidth()) {
+                Text("Sleep timer", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    sleepTimerLabel ?: "Off - stops at a sentence boundary, never mid-sentence.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row {
+                    listOf(15, 30, 60).forEach { minutes ->
+                        TextButton(onClick = { onSleepTimerSelected(minutes) }) {
+                            Text("${minutes}m")
+                        }
+                    }
+                    if (sleepTimerLabel != null) {
+                        TextButton(onClick = onSleepTimerOff) { Text("Off") }
+                    }
+                }
             }
 
             HorizontalDivider()

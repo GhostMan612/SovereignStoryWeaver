@@ -257,7 +257,7 @@ class MainActivity : FragmentActivity() {
                     // WO-010: optional sign-in; the free reader never prompts.
                     var signedInEmail by remember { mutableStateOf(sessionStore.signedInEmail()) }
                     val signInScope = rememberCoroutineScope()
-                    val signInContext = LocalContext.current
+                    val appContext = LocalContext.current
                     var storagePrefs by remember { mutableStateOf(UserStateRepository.StoragePrefs()) }
                     // D5 theme wiring (L-05): reader theme profiles live in
                     // user_state.db preference rows via ThemePrefs; the
@@ -269,6 +269,8 @@ class MainActivity : FragmentActivity() {
                     var voiceOnly by remember { mutableStateOf(false) }
                     var nightMode by remember { mutableStateOf(false) }
                     val playbackUi by PlaybackCoordinator.state.collectAsState()
+                    // Listen mode (Copy-B3): sleep-timer label published by the service.
+                    val sleepTimerLabel by PlaybackCoordinator.sleepTimer.collectAsState()
                     val playingPanelIndex = remember(
                         comicPanels, comicSentences, playbackUi.currentOrder,
                         playbackUi.bookId, currentBookId, readingDirection
@@ -938,7 +940,7 @@ class MainActivity : FragmentActivity() {
                             onSignIn = {
                                 signInScope.launch {
                                     GoogleSignIn(
-                                        signInContext,
+                                        appContext,
                                         BuildConfig.GOOGLE_OAUTH_CLIENT_ID
                                     ).signIn()
                                         .onSuccess { user ->
@@ -984,6 +986,13 @@ class MainActivity : FragmentActivity() {
                                 nightMode = enabled
                                 PlaybackCoordinator.setNightMode(enabled)
                                 saveAudioPrefsNow()
+                            },
+                            sleepTimerLabel = sleepTimerLabel,
+                            onSleepTimerSelected = { minutes ->
+                                PlaybackCoordinator.setSleepTimer(appContext, minutes)
+                            },
+                            onSleepTimerOff = {
+                                PlaybackCoordinator.setSleepTimer(appContext, 0)
                             },
                             trialTierLabel = entitlementTier.name,
                             trialDaysRemaining = trialDaysRemaining,

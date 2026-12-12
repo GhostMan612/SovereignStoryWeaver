@@ -27,9 +27,13 @@ class ListenModeSession(private val bookId: String) {
 
     enum class State { IDLE, ARMED, PENDING_STOP, STOPPED }
 
+    // The wall-clock coroutine, the playback coroutine and the UI/main
+    // thread all touch this session, so the decision fields are volatile.
+    @Volatile
     var state: State = State.IDLE
         private set
 
+    @Volatile
     var mode: SleepTimerMode = SleepTimerMode.OFF
         private set
 
@@ -42,6 +46,7 @@ class ListenModeSession(private val bookId: String) {
         private set
 
     /** The awake-bookmark, set when the session stops on the timer. */
+    @Volatile
     var awakeBookmark: ReadingProgress? = null
         private set
 
@@ -111,6 +116,12 @@ class ListenModeSession(private val bookId: String) {
     }
 
     companion object {
+        /** Upper bound for the UI countdown (4 h). */
+        const val MAX_SLEEP_MINUTES = 240
+
+        /** Clamps a requested countdown to 1..[MAX_SLEEP_MINUTES]. */
+        fun clampMinutes(minutes: Int): Int = minutes.coerceIn(1, MAX_SLEEP_MINUTES)
+
         /** Preference key marking a progress row as an awake-bookmark. */
         fun awakeBookmarkKey(bookId: String): String = "awake_bookmark_$bookId"
     }

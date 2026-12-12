@@ -247,6 +247,17 @@ class LecternNarrationTest {
     }
 
     @Test
+    fun sleepTimerMinutesClampToBoundedRange() {
+        assertEquals(1, ListenModeSession.clampMinutes(0))
+        assertEquals(1, ListenModeSession.clampMinutes(-30))
+        assertEquals(30, ListenModeSession.clampMinutes(30))
+        assertEquals(
+            ListenModeSession.MAX_SLEEP_MINUTES,
+            ListenModeSession.clampMinutes(100_000)
+        )
+    }
+
+    @Test
     fun sleepTimerDisarmCancels() {
         val session = ListenModeSession("book-1")
         session.arm(ListenModeSession.SleepTimerMode.AFTER_SENTENCE)

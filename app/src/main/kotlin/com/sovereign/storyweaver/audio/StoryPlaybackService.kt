@@ -82,6 +82,12 @@ class StoryPlaybackService : MediaSessionService() {
 
     private var playbackJob: Job? = null
 
+    // Copy-B3 listen mode (now wired): sleep timer + awake-bookmark.
+    @Volatile
+    private var listenSession: ListenModeSession? = null
+    private var sleepTimerJob: Job? = null
+    private var lastPlayedChapterIdx = -1
+
     // Book / playback state (IO scope confined)
     private var bookId: String? = null
     private var bookTitle: String = ""
@@ -258,6 +264,10 @@ class StoryPlaybackService : MediaSessionService() {
                     }
                 }
             }
+            ACTION_SLEEP_TIMER -> armSleepTimer(
+                mode = intent.getStringExtra(EXTRA_SLEEP_MODE) ?: "OFF",
+                minutes = intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0)
+            )
             ACTION_SEEK_ORDER -> {
                 val order = intent.getIntExtra(EXTRA_START_ORDER, 0)
                 val id = bookId
@@ -326,6 +336,12 @@ class StoryPlaybackService : MediaSessionService() {
         bookId = id
         bookTitle = loaded.title
         bookAuthor = loaded.author
+        // Listen mode is per-book: a new load resets the timer + boundary state.
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        listenSession = ListenModeSession(id)
+        lastPlayedChapterIdx = -1
+        PlaybackCoordinator.publishSleepTimer(null)
         sentences = loaded.window
         // m-03: resolve the voice per sentence from the user's cast
         // overrides, narrator as default (resolution point: CastVoices).
@@ -440,6 +456,19 @@ class StoryPlaybackService : MediaSessionService() {
                 currentIndex = item.index
                 durationIndex?.putActual(item.index, item.durationMs)
                 onSentenceStarted(item)
+                val session = listenSession
+                val played = sentences[item.index]
+                if (session != null && lastPlayedChapterIdx >= 0 &&
+                    played.chapterIdx != lastPlayedChapterIdx
+                ) {
+                    // The previous chapter just ended; AFTER_CHAPTER stops here.
+                    session.onChapterDone(lastPlayedChapterIdx)
+                    if (session.stoppedOnTimer) {
+                        finishSleepStop(session)
+                        return@launch
+                    }
+                }
+                lastPlayedChapterIdx = played.chapterIdx
                 val sfxTag = item.cue.speakerKey
                     .removePrefix("sfx:")
                     .takeIf { item.cue.speakerKey.startsWith("sfx:") }
@@ -450,6 +479,14 @@ class StoryPlaybackService : MediaSessionService() {
                 } else {
                     mixer.pushVoicePcm16(item.pcm)
                     delay(item.durationMs.coerceAtLeast(1))
+                }
+                if (session != null) {
+                    // Sentence fully heard: the awake position moves; AFTER_SENTENCE stops here.
+                    session.onSentenceDone(played.sentenceId, played.globalOrder, played.chapterIdx)
+                    if (session.stoppedOnTimer) {
+                        finishSleepStop(session)
+                        return@launch
+                    }
                 }
             }
             // End of book.
@@ -577,6 +614,7 @@ class StoryPlaybackService : MediaSessionService() {
             runCatching { prefetchQueue.seek(cues, target) }
             mixer.clearVoiceQueue()
             currentIndex = target
+            lastPlayedChapterIdx = -1 // a seek is not a chapter completion
             sentenceStartedAtElapsedMs = SystemClock.elapsedRealtime()
             val sentence = sentences[target]
             currentSentence = sentence
@@ -599,6 +637,51 @@ class StoryPlaybackService : MediaSessionService() {
                 player.refreshState()
             }
         }
+    }
+
+    /**
+     * Listen mode (Copy-B3): arms the sleep timer. The wall clock lives here
+     * (coroutine delay); boundary decisions stay in the pure, tested
+     * [ListenModeSession]. Stops at a sentence/chapter boundary, never
+     * mid-sentence.
+     */
+    private fun armSleepTimer(mode: String, minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        val session = listenSession ?: return
+        val parsed = runCatching { ListenModeSession.SleepTimerMode.valueOf(mode) }
+            .getOrDefault(ListenModeSession.SleepTimerMode.OFF)
+        if (mode == "OFF" || minutes <= 0 || parsed == ListenModeSession.SleepTimerMode.OFF) {
+            session.disarm()
+            PlaybackCoordinator.publishSleepTimer(null)
+            return
+        }
+        session.arm(parsed)
+        val clamped = ListenModeSession.clampMinutes(minutes)
+        PlaybackCoordinator.publishSleepTimer("Sleep in $clamped min")
+        sleepTimerJob = scope.launch {
+            delay(clamped * 60_000L)
+            if (listenSession !== session) return@launch
+            if (session.onTimerFired()) {
+                finishSleepStop(session)
+            } else {
+                PlaybackCoordinator.publishSleepTimer("Sleep at next boundary")
+            }
+        }
+    }
+
+    /** Stops on the timer: persists the awake-bookmark and pauses playback. */
+    private fun finishSleepStop(session: ListenModeSession) {
+        PlaybackCoordinator.publishSleepTimer("Sleep timer stopped playback")
+        // The bookmark write races the STOPPED flag by design; fall back to
+        // the sentence actually playing so a stop never loses the position.
+        val bookmark = session.awakeBookmark ?: currentSentence?.let { s ->
+            ReadingProgress(bookId.orEmpty(), s.globalOrder, s.sentenceId)
+        }
+        if (bookmark != null) {
+            scope.launch { runCatching { databases.userStateRepository.save(bookmark) } }
+        }
+        pausePlayback(fadeMs = 35)
     }
 
     private fun rewind15Seconds() {
@@ -826,11 +909,14 @@ class StoryPlaybackService : MediaSessionService() {
         const val ACTION_QA_BEGIN = "com.sovereign.storyweaver.audio.QA_BEGIN"
         const val ACTION_QA_END = "com.sovereign.storyweaver.audio.QA_END"
         const val ACTION_SPEAK_TEXT = "com.sovereign.storyweaver.audio.SPEAK_TEXT"
+        const val ACTION_SLEEP_TIMER = "com.sovereign.storyweaver.audio.SLEEP_TIMER"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_START_ORDER = "start_order"
         const val EXTRA_TEXT = "text"
         const val EXTRA_RESUME_AFTER = "resume_after"
+        const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
+        const val EXTRA_SLEEP_MODE = "sleep_mode"
         /** m-02: per-process token carried by PlaybackCoordinator.send. */
         const val EXTRA_AUTH_TOKEN = "auth_token"
 
@@ -838,7 +924,7 @@ class StoryPlaybackService : MediaSessionService() {
         private val CUSTOM_ACTIONS = setOf(
             ACTION_LOAD_BOOK, ACTION_PLAY_PAUSE, ACTION_PAUSE, ACTION_NEXT,
             ACTION_PREV, ACTION_REWIND_15, ACTION_SEEK_ORDER, ACTION_RESUME,
-            ACTION_QA_BEGIN, ACTION_QA_END, ACTION_SPEAK_TEXT
+            ACTION_QA_BEGIN, ACTION_QA_END, ACTION_SPEAK_TEXT, ACTION_SLEEP_TIMER
         )
 
         private const val QA_DUCK_FACTOR = 0.126f // −18 dB

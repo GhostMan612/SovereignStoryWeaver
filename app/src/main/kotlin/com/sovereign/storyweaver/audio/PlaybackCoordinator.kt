@@ -51,6 +51,11 @@ object PlaybackCoordinator {
     private val _nightMode = MutableStateFlow(false)
     val nightMode: StateFlow<Boolean> = _nightMode.asStateFlow()
 
+    private val _sleepTimer = MutableStateFlow<String?>(null)
+
+    /** Human-readable sleep-timer state (null = off), published by the service. */
+    val sleepTimer: StateFlow<String?> = _sleepTimer.asStateFlow()
+
     fun publishState(newState: UiState) {
         _state.value = newState
     }
@@ -78,6 +83,23 @@ object PlaybackCoordinator {
     fun setNightMode(enabled: Boolean) {
         _nightMode.value = enabled
     }
+
+    fun publishSleepTimer(label: String?) {
+        _sleepTimer.value = label
+    }
+
+    /** Sleep timer: minutes <= 0 cancels; otherwise stops at the next sentence boundary. */
+    fun setSleepTimer(context: Context, minutes: Int) = send(
+        context,
+        StoryPlaybackService.ACTION_SLEEP_TIMER,
+        extras = {
+            putExtra(StoryPlaybackService.EXTRA_SLEEP_MINUTES, minutes)
+            putExtra(
+                StoryPlaybackService.EXTRA_SLEEP_MODE,
+                if (minutes <= 0) "OFF" else "AFTER_SENTENCE"
+            )
+        }
+    )
 
     // --- Commands (intents to StoryPlaybackService) ---
 
