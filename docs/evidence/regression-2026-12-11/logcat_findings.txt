@@ -1,0 +1,1 @@
+No FATAL EXCEPTION / OutOfMemoryError / SQLiteException / UnsatisfiedLinkError / ANR in the WO-008-style regression run (B160V, debug, 11 Dec 2026).
