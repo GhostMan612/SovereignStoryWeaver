@@ -36,3 +36,6 @@ proxy/__pycache__/
 *.db-shm
 .DS_Store
 Thumbs.db
+
+# Local versioned release artifacts (kept on disk, never committed)
+dist/
