@@ -32,7 +32,7 @@ from #53 that are not listed below are unchanged and still on main.
 | WO-006 metered proxy | `8eab380` | FastAPI proxy, 10-day trial entitlement, spoiler-safe voice Q&A, pytest 12/12, JVM 46/46 |
 | WO-007 panel segmentation | `3a0c7af` | Comic panel segmentation, speech-bubble OCR, guided panel view |
 | WO-008 hostile audit remediation | `518f536` | R8 keeps, import hardening, CI gates |
-| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) |
+| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) — **REVERTED** by PR #73 (`a2cb9b7`) |
 
 Round-3 merges: #68 REPO_STATE refresh (`966feb9`); #69 Komikku
 vertical chapter navigator (`03e647f`); #70 LAME 3.100 registration

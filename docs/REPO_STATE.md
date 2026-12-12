@@ -28,7 +28,7 @@ Round-2 merges (for the record): #53 docs/state snapshot (`9197f33`); #59 4-file
 | WO-006 metered proxy | `8eab380` | FastAPI proxy, 10-day trial entitlement, spoiler-safe voice Q&A, pytest 12/12, JVM 46/46 |
 | WO-007 panel segmentation | `3a0c7af` | Comic panel segmentation, speech-bubble OCR, guided panel view |
 | WO-008 CI build gates | `518f536` | CI runs `testDebugUnitTest assembleDebug` + 16 KB ELF/pack gates; closes M-08 (workflow half) |
-| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) |
+| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) — **REVERTED** by PR #73 (`a2cb9b7`), final per Glenn 12 Dec 2026 |
 
 ## Handbooks: 23 PDFs on main
 Codex Brain round-3 check-in 8 Dec ~13:45 CST: verdict **CURRENT** — Drive live 66 sets + 1 zip, no new sets belonging to this repo; 23 PDFs on main, 0 open handbook PRs. Two new sets assessed and NOT placed (recorded here so round 4 does not re-litigate them):
@@ -48,15 +48,16 @@ Report: `docs/state/audits/adversarial-audit-recheck-2026-12-08.md` (base `803b8
 - Proxy pytest: **12/12** (7 Dec snapshot; CI runs `pytest proxy/tests/ -q` on every push).
 - Android instrumented: 1 file on main — `app/src/androidTest/.../ai/Wo005DeviceTest.kt` (device-only; CI never runs it).
 
-## Decisions still Glenn's (G-01–G-08, all undecided)
-- **G-01** Qwen3.5-0.8B URL + SHA-256 pin (D-01) — never guessed.
-- **G-02** Proxy auth (M-02) — signed RTDN verification recommended.
-- **G-03** Durable entitlement store (M-03) — SQLite on the proxy host recommended.
-- **G-04** Real TTS upstream + release proxy domain (M-05) — vendor is Glenn's call.
-- **G-05** CI workflow (M-08 residual) — secret scan still excludes `proxy/`; Glenn's browser/laptop step.
-- **G-06** m-03 dialogue-voice precondition (speaker/style + cast resolution, introduced-characters-only gate).
-- **G-07** m-15 account / Play-licensing identity.
-- **G-08** Voice-pack store sibling (`Documents/.Sovereign_Voices` recommended).
+## Decisions (G-01–G-08) — all closed 12 Dec 2026
+Full record: `docs/state/specs/decisions-2026-12-12.md`.
+- **G-01** Qwen2.5-1.5B-Instruct Q4_K_M, bartowski build pinned (URL/size/SHA-256 verified live).
+- **G-02** Proxy auth: Google ID token; uid = Google `sub`; RTDN via Pub/Sub OIDC.
+- **G-03** Durable store: PostgreSQL (`DATABASE_URL`), SQLite for tests.
+- **G-04** Google Cloud TTS; release URL = Cloud Run default `*.run.app` for now.
+- **G-05** CI secret scan now includes `proxy/`.
+- **G-06** Cast voices only for characters introduced in unlocked text.
+- **G-07** Google Sign-In identity; free reader stays unsigned-in.
+- **G-08** Voice packs at `Documents/.Sovereign_Voices`.
 Options + recommendations in the local spec §3 — never settled in a PR body.
 
 ## Canonical decisions (Glenn)

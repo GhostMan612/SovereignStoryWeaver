@@ -1,6 +1,8 @@
 # SovereignStoryWeaver Privacy Policy (draft for Play Console)
 
-Effective date: _TBD at submission_ · Contact: _support email to be set_
+Effective date: 12 December 2026 ·
+Contact: [GitHub issues](https://github.com/GhostMan612/SovereignStoryWeaver/issues)
+(the repository contact channel)
 
 SovereignStoryWeaver is a book and comic reader. There are two modes, and the
 free mode needs no account.

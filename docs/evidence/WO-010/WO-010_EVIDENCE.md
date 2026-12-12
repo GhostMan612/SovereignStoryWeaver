@@ -1,5 +1,11 @@
 # WO-010 Evidence
 
+> Historical note (12 Dec 2026): the WO-009 splash was reverted on main by
+> PR #73 (`a2cb9b7`), so the splash screenshots and "splash logo renders"
+> lines below describe a build that is no longer on main. The launcher
+> icons and all non-splash WO-010 work remain. Decision record:
+> `docs/state/specs/decisions-2026-12-12.md`.
+
 Executed 8 Dec 2026 on `C:\SovereignStoryWeaver`, `JAVA_HOME=C:\Users\612co\.jdks\jbr-21.0.11`.
 
 ## Gates
