@@ -3,6 +3,7 @@ package com.sovereign.storyweaver
 import android.Manifest
 import android.app.ActivityManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -733,7 +734,20 @@ class MainActivity : FragmentActivity() {
                             godotMounted = true
                             var mounted = false
                             repeat(25) {
-                                if (ensureGodotFragment(godotContainerId, onReady = ::pushPresetAndThermal)) {
+                                if (ensureGodotFragment(
+                                        godotContainerId,
+                                        onReady = {
+                                            pushPresetAndThermal()
+                                            // GodotIO applies the Godot project's
+                                            // handheld orientation (default:
+                                            // landscape) to the host Activity. The
+                                            // reader must follow the device, so take
+                                            // the orientation back after mount.
+                                            requestedOrientation =
+                                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                        }
+                                    )
+                                ) {
                                     mounted = true
                                     return@repeat
                                 }
