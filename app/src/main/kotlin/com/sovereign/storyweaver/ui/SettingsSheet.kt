@@ -83,6 +83,9 @@ fun RoomSettingsSheet(
     signInAvailable: Boolean = false,
     onSignIn: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    // Play Billing: upgrade entry point (hidden unless signed in and configured).
+    billingAvailable: Boolean = false,
+    onPurchasePlan: (String) -> Unit = {},
     // Listen mode (Copy-B3): sleep timer, stops at a sentence boundary.
     sleepTimerLabel: String? = null,
     onSleepTimerSelected: (Int) -> Unit = {},
@@ -331,6 +334,20 @@ fun RoomSettingsSheet(
                         )
                     }
                     TextButton(onClick = onSignIn) { Text("Sign in") }
+                }
+            }
+            if (signedInEmail != null && billingAvailable) {
+                Text(
+                    "Premium (verified by the proxy, never by the app):",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row {
+                    TextButton(onClick = { onPurchasePlan("standard") }) {
+                        Text("Upgrade Standard")
+                    }
+                    TextButton(onClick = { onPurchasePlan("ultra") }) {
+                        Text("Upgrade Ultra")
+                    }
                 }
             }
             if (showDebugTrialToggle) {

@@ -27,6 +27,10 @@ require(releaseProxyUrl.startsWith("https://") && !releaseProxyUrl.contains(".in
 // Optional: the Google OAuth client id for Credential Manager sign-in. Empty
 // keeps the free reader fully usable with no sign-in prompt at all.
 val googleOauthClientId = configuredValue("GOOGLE_OAUTH_CLIENT_ID") ?: ""
+// Optional Play Billing subscription product ids (must match Play Console).
+// Empty hides the upgrade UI entirely.
+val billingProductStandard = configuredValue("STORYWEAVER_BILLING_PRODUCT_STANDARD") ?: ""
+val billingProductUltra = configuredValue("STORYWEAVER_BILLING_PRODUCT_ULTRA") ?: ""
 
 android {
     namespace = "com.sovereign.storyweaver"
@@ -49,6 +53,8 @@ android {
         // WO-010: empty means sign-in is unavailable and the free reader
         // never prompts (the sign-in UI is hidden).
         buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleOauthClientId\"")
+        buildConfigField("String", "BILLING_PRODUCT_STANDARD", "\"$billingProductStandard\"")
+        buildConfigField("String", "BILLING_PRODUCT_ULTRA", "\"$billingProductUltra\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -186,6 +192,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.0")
+    // Play Billing client for the optional premium subscription. The proxy
+    // verifies purchase tokens; the client never grants entitlement itself.
+    implementation("com.android.billingclient:billing-ktx:6.2.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

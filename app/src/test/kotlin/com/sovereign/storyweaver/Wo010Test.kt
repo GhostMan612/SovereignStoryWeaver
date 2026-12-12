@@ -13,6 +13,7 @@ import com.sovereign.storyweaver.audio.FakeSineNarrationEngine
 import com.sovereign.storyweaver.audio.PrefetchNarrationQueue
 import com.sovereign.storyweaver.auth.SessionStore
 import com.sovereign.storyweaver.auth.SignInPolicy
+import com.sovereign.storyweaver.billing.BillingPlanConfig
 import com.sovereign.storyweaver.domain.EntitlementProvider
 import com.sovereign.storyweaver.domain.EntitlementTier
 import com.sovereign.storyweaver.network.NarrationStreamClient
@@ -90,6 +91,16 @@ class Wo010Test {
     fun proxyEndpointIsNeverTheInvalidPlaceholder() {
         assertFalse(BuildConfig.PROXY_BASE_URL.contains(".invalid"))
         assertTrue(ProxyClient.isSecureOrLoopback(BuildConfig.PROXY_BASE_URL))
+    }
+
+    @Test
+    fun billingPlansAreHiddenWhenUnconfigured() {
+        assertTrue(BillingPlanConfig.plans("", "").isEmpty())
+        assertTrue(BillingPlanConfig.plans("  ", "").isEmpty())
+        assertEquals(
+            mapOf("standard" to "sub_std", "ultra" to "sub_ultra"),
+            BillingPlanConfig.plans("sub_std", " sub_ultra ")
+        )
     }
 
     @Test

@@ -169,6 +169,21 @@ class EntitlementStore:
             rec = self._repo.get_or_create(key, self._clock())
             return self._snapshot_locked(key, rec)
 
+    def set_subscription(
+        self, uid: str, in_grace: bool, grace_until: float = 0.0
+    ) -> dict:
+        """Verified Play subscription: grant premium (or grace until expiry)."""
+        with self._lock:
+            key, _ = self._record(uid)
+            rec = self._repo.get_or_create(key, self._clock())
+            if in_grace:
+                rec.stored_tier = TIER_GRACE
+                rec.grace_until = float(grace_until)
+            else:
+                rec.stored_tier = TIER_PREMIUM
+            self._repo.save(key, rec)
+            return self._snapshot_locked(key, rec)
+
     def apply_rtdn(self, uid: str, message_id: str, event: str) -> tuple[bool, dict]:
         """Idempotent RTDN application. Returns (applied, snapshot)."""
         with self._lock:

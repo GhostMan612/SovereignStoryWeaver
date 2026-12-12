@@ -54,6 +54,11 @@ interface EntitlementClient {
     suspend fun fetchEntitlement(uid: String): EntitlementSnapshot?
 }
 
+/** Purchase-token verification (the proxy confirms with the Play API). */
+interface BillingVerifyClient {
+    suspend fun verifyPurchase(purchaseToken: String, productId: String): Boolean
+}
+
 /** Combined proxy API surface (single HTTP client implementation). */
 interface ProxyApi : NarrationStreamClient, QaClient, EntitlementClient
 
@@ -67,7 +72,7 @@ class ProxyClient(
     private val baseUrl: String,
     /** WO-010: Google ID token for the proxy; null when signed out. */
     private val tokenProvider: () -> String? = { null }
-) : ProxyApi {
+) : ProxyApi, BillingVerifyClient {
 
     init {
         require(isSecureOrLoopback(baseUrl)) {
@@ -189,6 +194,27 @@ class ProxyClient(
             )
         }.getOrNull()
     }
+
+    /**
+     * Sends the Play purchase token to the proxy for server-side verification.
+     * True only when the proxy confirms the subscription (200); the client
+     * never grants entitlement itself.
+     */
+    override suspend fun verifyPurchase(purchaseToken: String, productId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("purchase_token", purchaseToken)
+                    .put("product_id", productId)
+                    .toString()
+                val conn = openConnection("$baseUrl/v1/billing/verify", method = "POST")
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                readBody(conn)
+                conn.responseCode == 200
+            }.getOrDefault(false)
+        }
 
     private fun openConnection(url: String, method: String): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection

@@ -28,6 +28,7 @@ from .auth import (
     GoogleRtdnVerifier,
     bearer_token,
 )
+from .billing import BillingError, GooglePlayBillingVerifier
 from .db import EntitlementRepository, build_repository
 from .entitlements import (
     QUOTA_EXCEEDED,
@@ -188,6 +189,11 @@ class RtdnWebhook(BaseModel):
     event: str = Field(..., min_length=1, max_length=64)
 
 
+class BillingVerifyRequest(BaseModel):
+    purchase_token: str = Field(..., min_length=8, max_length=8192)
+    product_id: str = Field(..., min_length=1, max_length=128)
+
+
 def _extractive_answer(question: str, excerpts: list[QaExcerpt]) -> tuple[str, list[int]]:
     """Closed-world mock QA: answer only from client-supplied excerpts."""
     q_words = {w for w in re.findall(r"[a-z0-9']+", question.lower()) if len(w) > 3}
@@ -221,12 +227,14 @@ def create_app(
     auth_verifier=None,
     rtdn_verifier=None,
     repository: EntitlementRepository | None = None,
+    billing_verifier=None,
 ) -> FastAPI:
+    repo = repository or build_repository()
     store = EntitlementStore(
         clock=clock,
         narration_cap_s=narration_cap_s,
         qa_cap=qa_cap,
-        repository=repository or build_repository(),
+        repository=repo,
     )
     adapter = build_tts_adapter(tts_adapter)
     voice_ids = load_voice_profile_ids(voice_profiles_path)
@@ -239,6 +247,7 @@ def create_app(
     # deterministic fakes so the suite makes zero network calls.
     app.state.auth_verifier = auth_verifier or GoogleIdTokenVerifier()
     app.state.rtdn_verifier = rtdn_verifier or GoogleRtdnVerifier()
+    app.state.billing_verifier = billing_verifier or GooglePlayBillingVerifier()
 
     def current_user(request: Request) -> AuthenticatedUser:
         try:
@@ -420,6 +429,39 @@ def create_app(
             "tier": tier,
             "qa_quota_state": charged["qa_quota_state"],
         }
+
+    @app.post("/v1/billing/verify")
+    async def billing_verify(
+        req: BillingVerifyRequest, user: AuthenticatedUser = Depends(current_user)
+    ) -> dict:
+        # The proxy verifies the purchase token with ITS Play credentials;
+        # the client never grants entitlement itself.
+        try:
+            verified = app.state.billing_verifier.verify(req.purchase_token, req.product_id)
+        except BillingError:
+            log_event("billing_reject", user.uid)
+            raise HTTPException(status_code=400, detail={"error": "invalid_purchase"})
+        if not verified.grants_access:
+            log_event("billing_reject_inactive", user.uid)
+            raise HTTPException(
+                status_code=402, detail={"error": "subscription_not_active"}
+            )
+        store.snapshot(user.uid)  # ensure the account row exists (FK)
+        token_hash = hashlib.sha256(req.purchase_token.encode("utf-8")).hexdigest()
+        if not repo.bind_purchase_token(uid_hash(user.uid), token_hash, req.product_id):
+            # Replayed token from another account: never transfer entitlement.
+            log_event("billing_reject_conflict", user.uid)
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "purchase_bound_to_another_account"},
+            )
+        snap = store.set_subscription(
+            user.uid,
+            in_grace=verified.in_grace,
+            grace_until=verified.expiry_time_ms / 1000.0,
+        )
+        log_event("billing_verified", user.uid, tier=snap["tier"])
+        return snap
 
     @app.post("/v1/webhooks/play-rtdn")
     async def play_rtdn(

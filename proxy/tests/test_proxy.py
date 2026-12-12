@@ -20,10 +20,13 @@ AUTH = {"Authorization": "Bearer test-token"}
 
 
 class FakeIdTokenVerifier:
+    TOKENS = {"test-token": "user-1", "other-token": "user-2"}
+
     def verify(self, token):
-        if token != "test-token":
+        uid = self.TOKENS.get(token)
+        if uid is None:
             raise AuthError("bad token")
-        return AuthenticatedUser(uid="user-1")
+        return AuthenticatedUser(uid=uid)
 
 
 class FakeRtdnVerifier:
@@ -575,3 +578,147 @@ def test_auth_tokens_never_reach_logs(caplog, client):
         client.get("/v1/entitlement")
     assert "test-token" not in caplog.text
     assert "Bearer" not in caplog.text
+
+# ---------------------------------------------------------------------------
+# Billing verification (proxy confirms the Play purchase, client never grants)
+# ---------------------------------------------------------------------------
+
+
+from app.billing import BillingError, VerifiedPurchase  # noqa: E402
+
+
+class FakeBillingVerifier:
+    def __init__(self, purchase=None, error=False):
+        self.purchase = purchase
+        self.error = error
+
+    def verify(self, purchase_token, product_id):
+        if self.error:
+            raise BillingError("bad token")
+        return self.purchase or VerifiedPurchase(
+            product_id=product_id,
+            subscription_state="SUBSCRIPTION_STATE_ACTIVE",
+            expiry_time_ms=1_800_000_000_000,
+            auto_renewing=True,
+        )
+
+
+def billing_app(verifier):
+    return AuthedClient(TestClient(make_app(billing_verifier=verifier)))
+
+
+BILLING_BODY = {"purchase_token": "play-purchase-token-1", "product_id": "premium_standard"}
+
+
+def test_billing_requires_google_id_token(clock):
+    raw = TestClient(make_app(clock=clock, billing_verifier=FakeBillingVerifier()))
+    assert raw.post("/v1/billing/verify", json=BILLING_BODY).status_code == 401
+
+
+def test_billing_verifies_and_grants_premium(clock):
+    client = billing_app(FakeBillingVerifier())
+    r = client.post("/v1/billing/verify", json=BILLING_BODY)
+    assert r.status_code == 200
+    assert r.json()["tier"] == "PREMIUM_ACTIVE"
+    # The entitlement endpoint agrees.
+    assert client.get("/v1/entitlement").json()["tier"] == "PREMIUM_ACTIVE"
+
+
+def test_billing_grace_state_maps_to_grace(clock):
+    client = billing_app(
+        FakeBillingVerifier(
+            VerifiedPurchase(
+                product_id="premium_standard",
+                subscription_state="SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+                expiry_time_ms=1_800_000_000_000,
+                auto_renewing=True,
+            )
+        )
+    )
+    r = client.post("/v1/billing/verify", json=BILLING_BODY)
+    assert r.status_code == 200
+    assert r.json()["tier"] == "GRACE_PERIOD"
+
+
+def test_billing_rejects_invalid_and_inactive(clock):
+    assert billing_app(FakeBillingVerifier(error=True)).post(
+        "/v1/billing/verify", json=BILLING_BODY
+    ).status_code == 400
+    inactive = FakeBillingVerifier(
+        VerifiedPurchase(
+            product_id="premium_standard",
+            subscription_state="SUBSCRIPTION_STATE_EXPIRED",
+            expiry_time_ms=0,
+            auto_renewing=False,
+        )
+    )
+    assert billing_app(inactive).post(
+        "/v1/billing/verify", json=BILLING_BODY
+    ).status_code == 402
+
+
+def test_billing_token_cannot_transfer_between_accounts(clock):
+    client = billing_app(FakeBillingVerifier())
+    assert client.post("/v1/billing/verify", json=BILLING_BODY).status_code == 200
+    # Same purchase token, different signed-in account -> 409, no transfer.
+    r = client.post(
+        "/v1/billing/verify",
+        json=BILLING_BODY,
+        headers={"Authorization": "Bearer other-token"},
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"]["error"] == "purchase_bound_to_another_account"
+
+
+def test_play_billing_verifier_parses_subscriptionv2():
+    from app.billing import GooglePlayBillingVerifier
+
+    seen = {}
+
+    class Creds:
+        token = "fake-access-token"
+
+    def http_get(url, headers):
+        seen["url"] = url
+        seen["auth"] = headers["Authorization"]
+
+        class Response:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+                    "autoRenewing": True,
+                    "lineItems": [
+                        {"productId": "premium_standard", "expiryTime": "2026-12-18T12:00:00Z"}
+                    ],
+                }
+
+        return Response()
+
+    verifier = GooglePlayBillingVerifier(
+        package_name="com.sovereign.storyweaver", credentials=Creds(), http_get=http_get
+    )
+    purchase = verifier.verify("tok/en", "premium_standard")
+    assert purchase.grants_access and purchase.grants_premium
+    assert purchase.expiry_time_ms > 0
+    assert "subscriptionsv2/tokens/tok%2Fen" in seen["url"]
+    assert "com.sovereign.storyweaver" in seen["url"]
+    assert seen["auth"] == "Bearer fake-access-token"
+
+    def mismatch_get(url, headers):
+        class Response:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+                    "lineItems": [{"productId": "premium_ultra", "expiryTime": "2026-12-18T12:00:00Z"}],
+                }
+
+        return Response()
+
+    with pytest.raises(BillingError):
+        GooglePlayBillingVerifier(
+            credentials=Creds(), http_get=mismatch_get
+        ).verify("tok", "premium_standard")

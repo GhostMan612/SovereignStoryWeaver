@@ -20,6 +20,7 @@ everything below is injected at deploy time from Secret Manager.
 
 ```bash
 psql "$DATABASE_URL" -f proxy/migrations/001_entitlements.sql
+psql "$DATABASE_URL" -f proxy/migrations/002_billing.sql
 ```
 
 `DATABASE_URL` is a standard libpq URL (Cloud SQL Unix socket form works on
@@ -39,6 +40,15 @@ Cloud Run, e.g. `postgresql://user:pass@/db?host=/cloudsql/PROJECT:REGION:INSTAN
 Text-to-Speech credentials come from the Cloud Run service account
 (`roles/cloudtexttospeech.user`) via Application Default Credentials - no
 key file ever.
+
+**Play Billing verification (`/v1/billing/verify`)** additionally needs the
+same service account to reach the Play Developer API:
+- Grant it API access in Play Console -> Setup -> API access.
+- Optionally set `PLAY_PACKAGE_NAME` (defaults to `com.sovereign.storyweaver`).
+- Client product ids are build-time configuration
+  (`STORYWEAVER_BILLING_PRODUCT_STANDARD` / `_ULTRA`); empty hides the upgrade
+  UI entirely. The client never grants entitlement - the proxy verifies the
+  purchase token and binds it to the signed-in Google `sub`.
 
 ## 4. Build & deploy
 

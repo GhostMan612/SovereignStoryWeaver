@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -48,8 +49,11 @@ import com.sovereign.storyweaver.audio.PlaybackCoordinator
 import com.sovereign.storyweaver.ai.GgufModelManager
 import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
+import android.app.Activity
 import com.sovereign.storyweaver.auth.GoogleSignIn
 import com.sovereign.storyweaver.auth.SessionStore
+import com.sovereign.storyweaver.billing.BillingManager
+import com.sovereign.storyweaver.billing.BillingPlanConfig
 import com.sovereign.storyweaver.data.BubbleRect
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
@@ -128,6 +132,7 @@ class MainActivity : FragmentActivity() {
     @Volatile private var comicPrefetchRunning: Boolean = false
     private lateinit var installUidStr: String
     private lateinit var sessionStore: SessionStore
+    private lateinit var proxyClient: ProxyClient
 
     // Compose mirrors for the orb/QA flow (WO-006), updated via SideEffect.
     @Volatile private var currentBookIdField: String = ""
@@ -170,7 +175,7 @@ class MainActivity : FragmentActivity() {
         // m-15/WO-010: once signed in, the durable Google `sub` keys state
         // (the proxy derives it from the verified token regardless).
         val durableUid = { sessionStore.subject() ?: installUidStr }
-        val proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL) { sessionStore.idToken() }
+        proxyClient = ProxyClient(BuildConfig.PROXY_BASE_URL) { sessionStore.idToken() }
         entitlementProvider = ProxyEntitlementProvider(
             client = proxyClient,
             userStateDb = databases.userStateDatabase,
@@ -271,6 +276,34 @@ class MainActivity : FragmentActivity() {
                     val playbackUi by PlaybackCoordinator.state.collectAsState()
                     // Listen mode (Copy-B3): sleep-timer label published by the service.
                     val sleepTimerLabel by PlaybackCoordinator.sleepTimer.collectAsState()
+                    // Optional Play Billing: hidden unless product ids are configured.
+                    val billingManager = remember {
+                        val ids = BillingPlanConfig.plans(
+                            BuildConfig.BILLING_PRODUCT_STANDARD,
+                            BuildConfig.BILLING_PRODUCT_ULTRA
+                        )
+                        if (ids.isEmpty()) {
+                            null
+                        } else {
+                            BillingManager(
+                                context = appContext,
+                                productIds = ids,
+                                scope = signInScope,
+                                verifyOnProxy = { token, productId ->
+                                    proxyClient.verifyPurchase(token, productId)
+                                },
+                                onVerified = {
+                                    lifecycleScope.launch {
+                                        runCatching { entitlementProvider.refreshEntitlement() }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    LaunchedEffect(billingManager) { billingManager?.connect() }
+                    DisposableEffect(billingManager) {
+                        onDispose { billingManager?.release() }
+                    }
                     val playingPanelIndex = remember(
                         comicPanels, comicSentences, playbackUi.currentOrder,
                         playbackUi.bookId, currentBookId, readingDirection
@@ -986,6 +1019,12 @@ class MainActivity : FragmentActivity() {
                                 nightMode = enabled
                                 PlaybackCoordinator.setNightMode(enabled)
                                 saveAudioPrefsNow()
+                            },
+                            billingAvailable = billingManager != null,
+                            onPurchasePlan = { plan ->
+                                (appContext as? Activity)?.let { activity ->
+                                    billingManager?.launch(activity, plan)
+                                }
                             },
                             sleepTimerLabel = sleepTimerLabel,
                             onSleepTimerSelected = { minutes ->

@@ -57,6 +57,15 @@ class EntitlementRepository(Protocol):
     def try_add_qa(self, key: str, day: str, cap: int) -> bool: ...
     def mark_rtdn_seen(self, key: str, message_id: str) -> bool: ...
 
+    def bind_purchase_token(self, uid_hash: str, token_hash: str, product_id: str) -> bool:
+        """Bind a Play purchase token hash to one account.
+
+        Returns True when the token is (now) bound to [uid_hash], False when
+        it is already bound to a DIFFERENT account (a replayed token must
+        never transfer entitlement). Atomic via the token primary key.
+        """
+        ...
+
 
 # ---------------------------------------------------------------------------
 # In-memory (dev/CI default - same semantics, no durability)
@@ -66,6 +75,7 @@ class EntitlementRepository(Protocol):
 class InMemoryEntitlementRepository:
     def __init__(self):
         self._records: dict[str, EntitlementRecord] = {}
+        self._purchase_tokens: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def get_or_create(self, key: str, now: float) -> EntitlementRecord:
@@ -112,6 +122,11 @@ class InMemoryEntitlementRepository:
             rec.seen_message_ids.add(message_id)
             return True
 
+    def bind_purchase_token(self, uid_hash: str, token_hash: str, product_id: str) -> bool:
+        with self._lock:
+            bound = self._purchase_tokens.setdefault(token_hash, uid_hash)
+            return bound == uid_hash
+
 
 # ---------------------------------------------------------------------------
 # SQLite (pytest durability proof across restart)
@@ -136,6 +151,12 @@ CREATE TABLE IF NOT EXISTS rtdn_seen_messages (
     message_id TEXT NOT NULL,
     seen_at_epoch_ms INTEGER NOT NULL,
     PRIMARY KEY (uid_hash, message_id)
+);
+CREATE TABLE IF NOT EXISTS purchase_tokens (
+    token_hash TEXT PRIMARY KEY,
+    uid_hash TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    verified_at_epoch_ms INTEGER NOT NULL
 );
 """
 
@@ -244,6 +265,19 @@ class SqliteEntitlementRepository:
             )
             self._conn.commit()
             return cur.rowcount > 0
+
+    def bind_purchase_token(self, uid_hash: str, token_hash: str, product_id: str) -> bool:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO purchase_tokens (token_hash, uid_hash, product_id, verified_at_epoch_ms) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(token_hash) DO NOTHING",
+                (token_hash, uid_hash, product_id, 0),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT uid_hash FROM purchase_tokens WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+            return row is not None and row[0] == uid_hash
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +399,21 @@ class PostgresEntitlementRepository:
                     (key, message_id, 0),
                 )
                 return cur.rowcount > 0
+
+    def bind_purchase_token(self, uid_hash: str, token_hash: str, product_id: str) -> bool:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO purchase_tokens (token_hash, uid_hash, product_id, verified_at_epoch_ms) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT (token_hash) DO NOTHING",
+                    (token_hash, uid_hash, product_id, 0),
+                )
+                cur.execute(
+                    "SELECT uid_hash FROM purchase_tokens WHERE token_hash = %s",
+                    (token_hash,),
+                )
+                row = cur.fetchone()
+                return row is not None and row[0] == uid_hash
 
 
 def build_repository() -> EntitlementRepository:
