@@ -79,16 +79,45 @@
     }
   },
   "code_assets": [
-    {"file": "assets/sovereign_room.pck", "role": "godot_room_pack"},
-    {"file": "assets/seed/seed_book.json", "role": "seed_fixture"},
-    {"file": "assets/schema/book_content_v1.sql", "role": "book_content_schema"},
-    {"file": "assets/schema/user_state_v1.sql", "role": "user_state_schema"},
-    {"file": "assets/manifests/assets_manifest.json", "role": "manifest_self"}
+    {
+      "file": "assets/sovereign_room.pck",
+      "role": "godot_room_pack"
+    },
+    {
+      "file": "assets/seed/seed_book.json",
+      "role": "seed_fixture"
+    },
+    {
+      "file": "assets/schema/book_content_v1.sql",
+      "role": "book_content_schema"
+    },
+    {
+      "file": "assets/schema/user_state_v1.sql",
+      "role": "user_state_schema"
+    },
+    {
+      "file": "assets/manifests/assets_manifest.json",
+      "role": "manifest_self"
+    }
   ],
   "godot_project_files": [
-    {"file": "godot_room/project.godot"},
-    {"file": "godot_room/rooms/cozy_study_2d.tscn"},
-    {"file": "godot_room/scripts/room_controller.gd"},
-    {"file": "godot_room/export_presets.cfg"}
-  ]
+    {
+      "file": "godot_room/project.godot"
+    },
+    {
+      "file": "godot_room/rooms/cozy_study_2d.tscn"
+    },
+    {
+      "file": "godot_room/scripts/room_controller.gd"
+    },
+    {
+      "file": "godot_room/export_presets.cfg"
+    }
+  ],
+  "voice_profiles": {
+    "file": "manifests/voice_profiles.json",
+    "asset_path": "assets/manifests/voice_profiles.json",
+    "source": "manifests/voice_profiles.json",
+    "notes": "Provider-agnostic voice ids for the cast picker; the app copy must match the repo copy."
+  }
 }

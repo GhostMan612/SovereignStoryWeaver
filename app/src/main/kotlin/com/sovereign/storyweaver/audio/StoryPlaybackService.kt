@@ -809,7 +809,14 @@ class StoryPlaybackService : MediaSessionService() {
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(bookTitle.ifEmpty { null })
-                        .setArtist(bookAuthor.ifEmpty { null })
+                        // U8: author + chapter + sentence position on the media card.
+                        .setArtist(
+                            currentSentence?.let { s ->
+                                MediaPositionLabel.format(
+                                    bookAuthor, s.chapterIdx, currentIndex, sentences.size
+                                )
+                            } ?: bookAuthor.ifEmpty { null }
+                        )
                         .build()
                 )
                 .build()

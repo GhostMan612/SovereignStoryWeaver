@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "notes": "Provider-agnostic voice IDs. Concrete upstream vendor IDs live only on the thin proxy.",
+  "profiles": [
+    {
+      "voice_profile_id": "narrator_warm_baritone",
+      "display_name": "Hearth (Warm Baritone)",
+      "role": "narrator",
+      "tier": "STANDARD",
+      "default_pace": 1.0
+    },
+    {
+      "voice_profile_id": "narrator_clear_alto",
+      "display_name": "Quill (Clear Alto)",
+      "role": "narrator",
+      "tier": "STANDARD",
+      "default_pace": 1.0
+    },
+    {
+      "voice_profile_id": "cast_expressive_tenor",
+      "display_name": "Ember (Expressive Tenor)",
+      "role": "character",
+      "tier": "ULTRA",
+      "default_pace": 1.02
+    },
+    {
+      "voice_profile_id": "cast_crisp_soprano",
+      "display_name": "Lark (Crisp Soprano)",
+      "role": "character",
+      "tier": "ULTRA",
+      "default_pace": 1.02
+    }
+  ]
+}

@@ -51,10 +51,12 @@ import com.sovereign.storyweaver.ai.GgufModelManager
 import com.sovereign.storyweaver.ai.PickedFolderValidation
 import com.sovereign.storyweaver.ai.SharedGgufStoreLogic
 import android.app.Activity
+import com.sovereign.storyweaver.audio.VoiceProfileCatalog
 import com.sovereign.storyweaver.auth.GoogleSignIn
 import com.sovereign.storyweaver.auth.SessionStore
 import com.sovereign.storyweaver.billing.BillingManager
 import com.sovereign.storyweaver.billing.BillingPlanConfig
+import com.sovereign.storyweaver.ui.CastVoiceRow
 import com.sovereign.storyweaver.data.BubbleRect
 import com.sovereign.storyweaver.data.FileComicPageStore
 import com.sovereign.storyweaver.data.ReadingMode
@@ -304,6 +306,31 @@ class MainActivity : FragmentActivity() {
                     LaunchedEffect(billingManager) { billingManager?.connect() }
                     DisposableEffect(billingManager) {
                         onDispose { billingManager?.release() }
+                    }
+                    // Cast picker: only introduced characters (G-06), loaded
+                    // when the sheet opens and refreshed as the cursor moves.
+                    var castRows by remember { mutableStateOf<List<CastVoiceRow>>(emptyList()) }
+                    val castVoiceProfiles = remember {
+                        runCatching {
+                            appContext.assets.open("manifests/voice_profiles.json")
+                                .bufferedReader().use { it.readText() }
+                        }.getOrNull()?.let { VoiceProfileCatalog.parse(it) }
+                            ?: VoiceProfileCatalog.FALLBACK
+                    }
+                    LaunchedEffect(showSettings, currentBookId, playbackUi.currentOrder, cursorOrder) {
+                        val bookId = currentBookId
+                        if (!showSettings || bookId == null) {
+                            castRows = emptyList()
+                            return@LaunchedEffect
+                        }
+                        val cursor = playbackUi.currentOrder.takeIf { it >= 0 } ?: cursorOrder
+                        val (characters, overrides) = withContext(Dispatchers.IO) {
+                            databases.bookContentDatabase.introducedEntities(bookId, cursor) to
+                                databases.userStateDatabase.castOverrides(bookId)
+                        }
+                        castRows = characters.map {
+                            CastVoiceRow(it.entityKey, it.displayName, overrides[it.entityKey])
+                        }
                     }
                     val playingPanelIndex = remember(
                         comicPanels, comicSentences, playbackUi.currentOrder,
@@ -1038,6 +1065,31 @@ class MainActivity : FragmentActivity() {
                             onPurchasePlan = { plan ->
                                 (appContext as? Activity)?.let { activity ->
                                     billingManager?.launch(activity, plan)
+                                }
+                            },
+                            castRows = castRows,
+                            castVoiceProfiles = castVoiceProfiles,
+                            onCastVoiceChange = { characterKey, voiceProfileId ->
+                                val bookId = currentBookId
+                                if (bookId != null) {
+                                    castRows = castRows.map { row ->
+                                        if (row.characterKey == characterKey) {
+                                            row.copy(voiceProfileId = voiceProfileId)
+                                        } else {
+                                            row
+                                        }
+                                    }
+                                    lifecycleScope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            if (voiceProfileId == null) {
+                                                databases.userStateDatabase
+                                                    .clearCastOverride(bookId, characterKey)
+                                            } else {
+                                                databases.userStateDatabase
+                                                    .setCastOverride(bookId, characterKey, voiceProfileId)
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             sleepTimerLabel = sleepTimerLabel,

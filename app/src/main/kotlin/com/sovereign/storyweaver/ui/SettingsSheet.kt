@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.sovereign.storyweaver.audio.VoiceProfile
 import com.sovereign.storyweaver.domain.RoomPreset
 import com.sovereign.storyweaver.godot.RoomPresets
 
@@ -43,6 +44,13 @@ private fun presetDisplayName(presetKey: String): String = when (presetKey) {
  * WO-002 §1.4: Virtual Room / Minimal Mode toggle + 3 free static presets,
  * kept out of the top bar in a compact bottom sheet.
  */
+/** One cast-picker row: an introduced character and its chosen voice (null = narrator). */
+data class CastVoiceRow(
+    val characterKey: String,
+    val displayName: String,
+    val voiceProfileId: String?
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomSettingsSheet(
@@ -86,6 +94,10 @@ fun RoomSettingsSheet(
     // Play Billing: upgrade entry point (hidden unless signed in and configured).
     billingAvailable: Boolean = false,
     onPurchasePlan: (String) -> Unit = {},
+    // Cast picker: only characters already introduced in unlocked text (G-06).
+    castRows: List<CastVoiceRow> = emptyList(),
+    castVoiceProfiles: List<VoiceProfile> = emptyList(),
+    onCastVoiceChange: (characterKey: String, voiceProfileId: String?) -> Unit = { _, _ -> },
     // Listen mode (Copy-B3): sleep timer, stops at a sentence boundary.
     sleepTimerLabel: String? = null,
     onSleepTimerSelected: (Int) -> Unit = {},
@@ -367,6 +379,41 @@ fun RoomSettingsSheet(
                         checked = simulatedTrialActive,
                         onCheckedChange = onSimulatedTrialChange
                     )
+                }
+            }
+
+            if (castRows.isNotEmpty()) {
+                HorizontalDivider()
+                Text("Character voices", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Only characters already met in the text you have read are listed.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                castRows.forEach { row ->
+                    val currentName = row.voiceProfileId?.let { id ->
+                        castVoiceProfiles.firstOrNull { it.id == id }?.displayName ?: id
+                    } ?: "Narrator"
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.displayName, style = MaterialTheme.typography.bodyLarge)
+                            Text(currentName, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = {
+                            val currentIdx = castVoiceProfiles.indexOfFirst {
+                                it.id == row.voiceProfileId
+                            }
+                            val next = if (currentIdx >= castVoiceProfiles.lastIndex) {
+                                null
+                            } else {
+                                castVoiceProfiles.getOrNull(currentIdx + 1)
+                            }
+                            onCastVoiceChange(row.characterKey, next?.id)
+                        }) { Text("Change") }
+                    }
                 }
             }
 

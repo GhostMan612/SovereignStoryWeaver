@@ -466,6 +466,37 @@ class BookContentDatabase(
     }
 
     /** m-11: total sentences, so a windowed view knows its size without loading rows. */
+    /** A character already met in unlocked text (first mention at [firstOrder]). */
+    data class IntroducedEntity(
+        val entityKey: String,
+        val displayName: String,
+        val firstOrder: Int
+    )
+
+    /**
+     * G-06 cast-picker gate: only entities whose FIRST mention is at or before
+     * [cursor] are returned. A character introduced later must never appear in
+     * the picker - its very existence is a spoiler.
+     */
+    fun introducedEntities(bookId: String, cursor: Int): List<IntroducedEntity> =
+        sql.query(
+            """
+            SELECT entity_key, MAX(display_name) AS display_name, MIN(source_order) AS first_order
+            FROM entity_facts
+            WHERE book_id = ? AND source_order <= ?
+            GROUP BY entity_key
+            ORDER BY first_order ASC, entity_key ASC
+            """.trimIndent(),
+            listOf(bookId, cursor)
+        ).mapNotNull { row ->
+            val key = row.stringOrNull("entity_key") ?: return@mapNotNull null
+            IntroducedEntity(
+                entityKey = key,
+                displayName = row.stringOrNull("display_name") ?: key,
+                firstOrder = row.intAt("first_order")
+            )
+        }
+
     fun sentenceCount(bookId: String): Int =
         sql.query(
             "SELECT COUNT(*) AS c FROM sentences WHERE book_id = ?",
