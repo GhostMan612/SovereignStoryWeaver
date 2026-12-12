@@ -41,8 +41,8 @@
 - **T1/T2/T7** — device GGUF legs: model load via fd, grant-loss + re-prompt, Models screen verified state (same evidence as D-L01, `docs/evidence/WO-005/`).
 
 ## 4. Cold-start + splash + logo
-- **Cold-start checks:** Moto G + B160V cold-start checks, incl. WO-009 splash (merged as #54, `d93db6a`).
-- **Logo design:** spec at `docs/splash/LOGO_DESIGN_SPEC.md` — spec only, no logo asset yet. Logo design is Glenn's call.
+- **Cold-start checks:** Moto G + B160V cold-start checks. WO-009 splash (#54, `d93db6a`) was later **REVERTED** by PR #73 (`a2cb9b7`), so there is no splash to check.
+- **Logo design:** the WO-009 logo spec was removed by the revert; the launcher icon bundle remains. A future splash/logo is Glenn's call.
 
 ## 5. Device proof for merged code (code done on main, proof owed)
 | Item | Code | Proof owed |

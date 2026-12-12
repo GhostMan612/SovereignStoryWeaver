@@ -452,7 +452,7 @@ verified against that workflow. Device (ADB) gates still run manually.
 
 ### Fit (verified against live main `cc125a8`)
 
-- **No Oboe and no Whisper in the repo today — stated plainly.** Code search for `oboe` hits only the blueprint's planned "Native Oboe 3-bus lock-free C++ mixer" row; `whisper` hits only the blueprint mention and the unrelated `DeliveryStyle.WHISPER` narration-style enum in `domain/Models.kt`. Native code DOES exist now (vendored llama.cpp via the NDK/CMake block, WO-005), and `RECORD_AUDIO` is declared in the manifest (M-01 voice Q&A) — the "no native code / no mic permission" half of this note is stale.
+- **No Oboe and no Whisper in the repo today — stated plainly.** Code search for `oboe` returns 0 hits (the blueprint's old planned Oboe row is gone; the shipped mixer is the Kotlin `ThreeBusAudioMixer`); `whisper` hits only the blueprint mention and the unrelated `DeliveryStyle.WHISPER` narration-style enum in `domain/Models.kt`. Native code DOES exist now (vendored llama.cpp via the NDK/CMake block, WO-005), and `RECORD_AUDIO` is declared in the manifest (M-01 voice Q&A) — the "no native code / no mic permission" half of this note is stale.
 - The mixer is shipped (WO-004): `audio/ThreeBusAudioMixer.kt` implements `AudioMixerEngine` (`domain/Contracts.kt:22-29` — `setBusGains(voice, ambience, sfx)`, `setAmbienceBed`, `triggerSpotSfx`, `pauseAll`), with `audio/StoryPlaybackService.kt` as the `MediaSessionService` and `androidx.media3:media3-session:1.4.1` in `app/build.gradle.kts`. (The `cc125a8` commit message's "Media3 mixer shell landed" was an overstatement at the time; the shell has since become the shipped implementation.)
 - The FGS hook the mixer needs is declared and built: `app/src/main/AndroidManifest.xml` declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and the `<service>` element for `StoryPlaybackService`.
 - Mic is explicitly off at the Godot layer: `godot_room/export_presets.cfg` sets `permissions/record_audio=false`. `RECORD_AUDIO` is now declared in the app manifest (M-01 voice Q&A), but Pack 5 (mic/FGS) and Pack 7 (Whisper Q&A input) remain future work — Whisper itself is still unbuilt.
@@ -836,7 +836,7 @@ Decisions for Glenn: WO-004 number collision (audit flag 1) — RESOLVED: WO-004
 ### Fit (verified against live main `4e000ec1`)
 
 - Filament is not used anywhere: code search for `Filament` returns 0 hits, and `app/build.gradle.kts` has no Filament dependency. Pack 1 is future-only material for any 3D/PBR surface (the Godot room is the current 3D surface, not Filament).
-- Lottie is not a dependency: code search for `Lottie` returns exactly 1 hit, a mention in `docs/work_orders/WO-009_Splash_Screen.md` — the Layer 3 animated image "waits on (Lottie / Coil / animated WebP)". Pack 2 is the decision input for that WO-009 choice, not a description of shipped code.
+- Lottie is not a dependency: code search for `Lottie` returns 0 hits (the WO-009 splash that would have used it was reverted in PR #73) — the Layer 3 animated image "waits on (Lottie / Coil / animated WebP)". Pack 2 is the decision input for that WO-009 choice, not a description of shipped code.
 - Pack 3 maps to the existing Compose UI surface: the whole UI is Compose (`compose-bom 2024.12.01`, `material3`), all four screens in `ui/` — but no DrawScope/AGSL code exists yet (code search for `DrawScope` returns 0 hits; the single `Canvas(` hit is in `ui/ReaderScreen.kt`). Pack 3 is the build material for custom Canvas/AGSL work (waveforms, gauges, reader HUDs).
 - Pack 4 is the gallery/index for the set; no code to reconcile against.
 
@@ -846,4 +846,4 @@ Decisions for Glenn: WO-004 number collision (audit flag 1) — RESOLVED: WO-004
 
 ### Decisions for Glenn
 
-- None for placement. The WO-009 Layer 3 choice (Lottie vs Coil vs animated WebP) is the open call this book informs — it belongs to WO-009, not to this placement.
+- None for placement. The WO-009 splash was reverted (PR #73), so there is no open Lottie/Coil/animated-WebP call; this book remains reference material — it belongs to WO-009, not to this placement.

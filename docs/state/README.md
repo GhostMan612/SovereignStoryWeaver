@@ -21,7 +21,7 @@ from #53 that are not listed below are unchanged and still on main.
 
 ## Where the repo stands (round 3)
 
-### Merged — work orders WO-001–WO-009 all landed on main
+### Merged — work orders WO-001–WO-009 all landed on main (WO-009 splash later REVERTED by PR #73)
 | WO | Commit | What |
 |---|---|---|
 | WO-001 seed slice | `88304a1` | Two-DB SQLite, FTS5 spoiler gate, minimal reader, 13/13 JVM |

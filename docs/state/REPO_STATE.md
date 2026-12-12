@@ -28,7 +28,7 @@ Round-2 merges (for the record): #53 docs/state snapshot (`9197f33`); #59 4-file
 | WO-006 metered proxy | `8eab380` | FastAPI proxy, 10-day trial entitlement, spoiler-safe voice Q&A, pytest 12/12, JVM 46/46 |
 | WO-007 panel segmentation | `3a0c7af` | Comic panel segmentation, speech-bubble OCR, guided panel view |
 | WO-008 CI build gates | `518f536` | CI runs `testDebugUnitTest assembleDebug` + 16 KB ELF/pack gates; closes M-08 (workflow half) |
-| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) |
+| WO-009 splash screen | `d93db6a` (PR #54) | Custom startup splash screen (HuntingDog P6 template) - **REVERTED** by PR #73 (`a2cb9b7`) |
 
 ## Handbooks: 23 PDFs on main
 Codex Brain round-3 check-in 8 Dec ~13:45 CST: verdict **CURRENT** — Drive live 66 sets + 1 zip, no new sets belonging to this repo; 23 PDFs on main, 0 open handbook PRs. Two new sets assessed and NOT placed (recorded here so round 4 does not re-litigate them):
@@ -48,7 +48,7 @@ Report: `docs/state/audits/adversarial-audit-recheck-2026-12-08.md` (base `803b8
 - Proxy pytest: **12/12** (7 Dec snapshot; CI runs `pytest proxy/tests/ -q` on every push).
 - Android instrumented: 1 file on main — `app/src/androidTest/.../ai/Wo005DeviceTest.kt` (device-only; CI never runs it).
 
-## Decisions still Glenn's (G-01–G-08, all undecided)
+## Decisions (G-01–G-08) - closed 12 Dec 2026; see `docs/state/specs/decisions-2026-12-12.md`
 - **G-01** Qwen3.5-0.8B URL + SHA-256 pin (D-01) — never guessed.
 - **G-02** Proxy auth (M-02) — signed RTDN verification recommended.
 - **G-03** Durable entitlement store (M-03) — SQLite on the proxy host recommended.

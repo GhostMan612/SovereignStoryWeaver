@@ -45,7 +45,8 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.6.0-wo006"
+        // Reconciled 12 Dec 2026: WO-007/008/010 shipped after the old 0.6.0-wo006 label.
+        versionName = "0.7.0-wo010"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // WO-006: debug/local-dev proxy endpoint (adb reverse tcp:8080). The
         // client refuses non-loopback http at runtime (TLS-only rule).
